@@ -56,7 +56,7 @@ final class HwpView {
     private final HWPFile h;private final DocInfo info;private final boolean editable;
     private final Map<Integer,String> charCss=new HashMap<>(),paraCss=new HashMap<>();
     private long imageBytes=0,contentWidth=0,leftEdge=0;private boolean pageNumbers=false;private int depth=0,outlineId=1;
-    private final Map<Integer,int[]> counters=new HashMap<>();
+    private final Map<Integer,int[]> counters=new HashMap<>();private int headings=0;
 
     private HwpView(HWPFile h){this.h=h;info=h.getDocInfo();editable=!h.getFileHeader().isDistribution();}
 
@@ -154,6 +154,11 @@ final class HwpView {
         });
     }
 
+    /** 개요 문단이면 수준(1~7), 아니면 0 — 목차에 쓴다 */
+    private int outlineLevel(int id){
+        if(id<0||id>=info.getParaShapeList().size())return 0;ParaShape ps=info.getParaShapeList().get(id);
+        return ps.getProperty1().getParaHeadShape()==ParaHeadShape.Outline?Math.max(0,Math.min(6,ps.getProperty1().getParaLevel()))+1:0;
+    }
     /** 문단 머리(개요 번호·문단 번호·글머리표) */
     private String head(int paraShapeId,int shape){
         if(paraShapeId<0||paraShapeId>=info.getParaShapeList().size())return "";
@@ -247,7 +252,8 @@ final class HwpView {
             List<CharPositionShapeIdPair> shapes=p.getCharShape()==null?Collections.emptyList():p.getCharShape().getPositonShapeIdPairList();
             int firstShape=shapes.isEmpty()?-1:(int)shapes.get(0).getShapeId();
             boolean canEdit=key!=null&&editableParagraph(p);
-            b.append("<div class='p hp'").append(canEdit?" data-k='"+key+"'":"").append(" style=\"").append(ps.replace("--break:1;","")).append(charStyle(firstShape)).append("\">");
+            int level=outlineLevel(p.getHeader()==null?-1:p.getHeader().getParaShapeId());
+            b.append("<div class='p hp'").append(canEdit?" data-k='"+key+"'":"").append(level>0&&depth==1?" data-h='"+level+"' data-hid='h"+(headings++)+"'":"").append(" style=\"").append(ps.replace("--break:1;","")).append(charStyle(firstShape)).append("\">");
             if(p.getHeader()!=null)b.append(head(p.getHeader().getParaShapeId(),firstShape));
             List<HWPChar> chars=p.getText()==null?Collections.emptyList():p.getText().getCharList();
             List<Control> controls=p.getControlList()==null?Collections.emptyList():p.getControlList();

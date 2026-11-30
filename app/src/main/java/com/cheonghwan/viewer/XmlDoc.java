@@ -72,7 +72,7 @@ final class XmlDoc {
     private final ZipFile z;private final boolean word;
     private final Map<String,X> charPr=new HashMap<>(),paraPr=new HashMap<>(),styles=new HashMap<>(),borderFill=new HashMap<>();
     private final Map<String,String> fonts=new HashMap<>(),bins=new HashMap<>(),rels=new HashMap<>();
-    private X docDefaults=X.NONE;private long imageBytes=0;private int part=0;private boolean pageNumbers=false;private String header="",footer="";
+    private X docDefaults=X.NONE;private int headings=0;private long imageBytes=0;private int part=0;private boolean pageNumbers=false;private String header="",footer="";
 
     private XmlDoc(ZipFile z,boolean word){this.z=z;this.word=word;}
 
@@ -171,12 +171,17 @@ final class XmlDoc {
 
     private String paragraph(X n,boolean sub){
         StringBuilder b=new StringBuilder();String css;boolean br=false;
-        if(word){X pr=n.child("pPr");X st=styles.get(pr.child("pStyle").attr("val"));css=wordPara(pr,st);br=on(pr.child("pageBreakBefore"))||(st!=null&&on(st.child("pPr").child("pageBreakBefore")));}
-        else{css=hwpxPara(n.attr("paraPrIDRef"));br=n.attr("pageBreak").equals("1");}
+        int level=0;
+        if(word){X pr=n.child("pPr");X st=styles.get(pr.child("pStyle").attr("val"));css=wordPara(pr,st);br=on(pr.child("pageBreakBefore"))||(st!=null&&on(st.child("pPr").child("pageBreakBefore")));
+            String ol=pr.child("outlineLvl").exists()?pr.child("outlineLvl").attr("val"):st!=null?st.child("pPr").child("outlineLvl").attr("val"):"";
+            if(!ol.isEmpty())level=(int)num(ol,9)+1;
+            else if(st!=null){java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?i)^(heading|제목)\\s*(\\d)$").matcher(st.child("name").attr("val"));if(m.find())level=Integer.parseInt(m.group(2));}
+            if(level>9)level=0;}
+        else{css=hwpxPara(n.attr("paraPrIDRef"));br=n.attr("pageBreak").equals("1");X pp=paraPr.get(n.attr("paraPrIDRef"));if(pp!=null&&pp.child("heading").attr("type").equalsIgnoreCase("OUTLINE"))level=(int)num(pp.child("heading").attr("level"),0)+1;}
         boolean table=inTable(n);
         if(!sub&&!table&&br)b.append(OfficeReader.BREAK);
         boolean edit=!sub&&n.pi>=0&&!n.has(LOCKED);
-        b.append("<div class='p hp'").append(edit?" data-k='x"+part+"."+n.pi+"'":"").append(" style=\"").append(css).append("\">");
+        b.append("<div class='p hp'").append(edit?" data-k='x"+part+"."+n.pi+"'":"").append(level>0&&!sub&&!table?" data-h='"+Math.min(7,level)+"' data-hid='h"+(headings++)+"'":"").append(" style=\"").append(css).append("\">");
         for(X c:n.kids)b.append(node(c,sub));
         b.append("</div>");
         if(word&&!sub&&!table){X sp=n.child("pPr").child("sectPr");if(sp.exists()&&!sp.child("type").attr("val").equals("continuous"))b.append(OfficeReader.BREAK);}

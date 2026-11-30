@@ -11,17 +11,21 @@ import java.util.regex.Pattern;
  * 앱과의 연결은 viewer:// 주소 이동(모아보기에서 쪽 선택)과 evaluateJavascript 반환값뿐이며 자바 브리지는 쓰지 않는다.
  */
 final class DocPages {
-    static final String BASE="https://viewer.local/";
+    /** 앱 안 assets 폴더. 글꼴을 여기서 읽으므로 인터넷(네트워크) 접근이 전혀 필요 없다. */
+    static final String BASE="file:///android_asset/";
     private static final Pattern WIDTH=Pattern.compile("id='docpage'[^>]*data-w='([0-9.]+)'");
 
-    static String html(String body,int zoom,float line,boolean dark,boolean paged,boolean tableFit,boolean single){
-        String color=dark?"#e5e5ea":"#1c1c1e";
-        String bg=dark?"#1c1c1e":"#fff";
+    /** tone: 0 기본, 1 세피아, 2 회색, 3 야간 */
+    static String html(String body,int zoom,float line,int tone,boolean paged,boolean tableFit,boolean single){
+        boolean dark=tone==3;
+        String color=tone==3?"#e5e5ea":tone==1?"#4b3b2a":"#1c1c1e";
+        String bg=tone==3?"#1c1c1e":tone==1?"#f4ecd8":tone==2?"#ececec":"#fff";
+        String desk=tone==3?"#000":tone==1?"#e3d7bf":tone==2?"#cfcfd4":"#e9e9ee";
         double pageWidth=794;Matcher m=WIDTH.matcher(body.length()>4000?body.substring(0,4000):body);if(m.find())try{pageWidth=Double.parseDouble(m.group(1));}catch(Exception ignored){}
-        String css=":root{--scale:"+(zoom/100.0)+";--line:"+line+";--paper:"+bg+";--ink:"+color+";--desk:"+(dark?"#000":"#e9e9ee")+";--accent:"+(dark?"#0a84ff":"#0064e0")+";}"+
+        String css=":root{--scale:"+(zoom/100.0)+";--line:"+line+";--paper:"+bg+";--ink:"+color+";--desk:"+desk+";--accent:"+(dark?"#0a84ff":"#0064e0")+";}"+
         """
-        @font-face{font-family:'HwpSerif';src:url('https://viewer.local/fonts/NanumMyeongjo-Regular.ttf');font-weight:400}
-        @font-face{font-family:'HwpSerif';src:url('https://viewer.local/fonts/NanumMyeongjo-Bold.ttf');font-weight:700}
+        @font-face{font-family:'HwpSerif';src:url('fonts/NanumMyeongjo-Regular.ttf');font-weight:400}
+        @font-face{font-family:'HwpSerif';src:url('fonts/NanumMyeongjo-Bold.ttf');font-weight:700}
         :root{--pw:794px;--ph:1123px;--pt:50px;--pb:55px;--pl:54px;--pr:54px;--ht:25px;--hh:20px;--fb:20px;--fh:25px;--gz:.3}
         *{box-sizing:border-box}html,body{margin:0;padding:0}body{font-family:sans-serif;color:var(--ink);background:var(--paper);font-size:calc(12pt * var(--scale));line-height:var(--line);overflow-wrap:anywhere;-webkit-text-size-adjust:100%;tab-size:4}
         #source{padding:18px}body.paged{background:var(--desk)}body.paged #source{display:none}#pages{display:none}body.paged #pages{display:block;padding:8px 0}
@@ -50,6 +54,7 @@ final class DocPages {
         body.editing .head{display:none}body.editing [data-k]{outline:1px dashed color-mix(in srgb,var(--accent) 45%,transparent);outline-offset:1px;border-radius:2px;cursor:text}body.editing [data-k]:focus{outline:2px solid var(--accent);background:color-mix(in srgb,var(--accent) 6%,transparent)}
         @media print{@page{size:A4;margin:0}html,body{background:#fff!important;color:#111!important;margin:0!important;padding:0!important}body.paged #pages{display:block;padding:0}.sheet{display:block!important;zoom:1!important;width:var(--pw);height:var(--ph);margin:0;box-shadow:none;background:#fff!important;color:#111!important;break-after:page;page-break-after:always}.sheet:after{display:none}.sheet:last-child{break-after:auto;page-break-after:auto}.paper{overflow:hidden}.folio{color:#666}body:not(.paged) #source{padding:15mm}.pagebreak{break-before:page;page-break-before:always}tr{break-inside:avoid;page-break-inside:avoid}thead{display:table-header-group}table{max-width:100%;width:100%;table-layout:fixed}td,th{min-width:0}body.wide table{width:100%;max-width:100%;table-layout:fixed}}
         """;
+        if(tone==1)css+="@media screen{.hp span{color:inherit}}";
         if(dark)css+="@media screen{span,div.p{color:inherit!important}.hp span{background:none!important}}";
         String script="""
         (function(){
@@ -101,13 +106,16 @@ final class DocPages {
           window.viewerCurrent=function(){if(!count)return 0;if(mode==='single')return cur+1;let y=window.scrollY+Math.min(window.innerHeight/3,200),n=0;for(let k=0;k<dest.children.length;k++){if(dest.children[k].offsetTop<=y)n=k;else break;}cur=n;return n+1;};
           window.viewerEdit=function(on){const b=document.body;if(on){wasPaged=b.classList.contains('paged');b.classList.remove('paged','single','grid');b.classList.add('editing');for(const p of src.querySelectorAll('[data-k]')){p.contentEditable='true';p.spellcheck=false;if(p.dataset.orig===undefined)p.dataset.orig=p.innerText;}}
             else{b.classList.remove('editing');for(const p of src.querySelectorAll('[data-k]'))p.contentEditable='false';if(wasPaged)b.classList.add('paged');if(mode!=='scroll')window.viewerMode(mode);}return true;};
+          window.viewerToc=function(){let out=[],seen=new Set();const scan=(root,page)=>{for(const h of root.querySelectorAll('[data-h]')){const id=h.dataset.hid;if(seen.has(id))continue;seen.add(id);let t=(h.innerText||h.textContent||'').replace(/\s+/g,' ').trim();if(!t)continue;out.push({t:t.slice(0,80),l:parseInt(h.dataset.h)||1,p:page,id:id});}};
+            if(document.body.classList.contains('paged')&&count){for(let k=0;k<dest.children.length;k++)scan(dest.children[k],k);}else scan(src,-1);return JSON.stringify(out.slice(0,400));};
+          window.viewerGoHeading=function(id){const h=src.querySelector('[data-hid="'+id+'"]');if(h)h.scrollIntoView({block:'start'});return !!h;};
           window.viewerEdits=function(){let out={};for(const p of src.querySelectorAll('[data-k]')){if(p.dataset.orig===undefined)continue;let t=p.innerText;if(t!==p.dataset.orig)out[p.dataset.k]=t;}return JSON.stringify(out);};
           window.addEventListener('resize',()=>{if(mode==='single')fitSingle();else if(mode==='grid')gridZoom();});
           window.viewerCount=0;window.viewerLimit=false;
         })();
         """;
         String viewport=paged?"width="+(int)Math.ceil(pageWidth+16):"width=device-width,initial-scale=1";
-        return "<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='"+viewport+"'><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src "+BASE+"; script-src 'nonce-viewer131'\"><style>"+css+"</style></head><body><main id='source'>"+body+"</main><main id='pages'></main><script nonce='viewer131'>"+script+"viewerRebuild("+paged+","+(zoom/100.0)+","+line+","+(!tableFit)+");"+(single&&paged?"viewerMode('single');":"")+"</script></body></html>";
+        return "<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='"+viewport+"'><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src file:; script-src 'nonce-viewer131'\"><style>"+css+"</style></head><body><main id='source'>"+body+"</main><main id='pages'></main><script nonce='viewer131'>"+script+"viewerRebuild("+paged+","+(zoom/100.0)+","+line+","+(!tableFit)+");"+(single&&paged?"viewerMode('single');":"")+"</script></body></html>";
     }
 
     static String jsString(String s){StringBuilder b=new StringBuilder("'");for(char c:s.toCharArray()){if(c=='\''||c=='\\')b.append('\\').append(c);else if(c<32||c>126)b.append(String.format(Locale.US,"\\u%04x",(int)c));else b.append(c);}return b.append('\'').toString();}

@@ -35,6 +35,20 @@ jobs:
           fi
           test -f "$SDK_ROOT/platforms/android-35/android.jar"
           test -x "$SDK_ROOT/build-tools/35.0.0/aapt2"
+      - name: Prepare stable signing key (optional)
+        shell: bash
+        env:
+          KS_B64: ${{ secrets.VIEWER_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.VIEWER_KEYSTORE_PASSWORD }}
+        run: |
+          if [[ -n "$KS_B64" && -n "$KS_PASS" ]]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/viewer.jks"
+            echo "VIEWER_KEYSTORE=$RUNNER_TEMP/viewer.jks" >> "$GITHUB_ENV"
+            echo "VIEWER_KEYSTORE_PASSWORD=$KS_PASS" >> "$GITHUB_ENV"
+            echo "Signing with the stable key from repository secrets."
+          else
+            echo "::notice::No VIEWER_KEYSTORE_B64 secret; signing with a temporary debug key (uninstall needed before updating)."
+          fi
       - name: Build APK
         shell: bash
         run: |
