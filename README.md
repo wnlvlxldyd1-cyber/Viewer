@@ -1,9 +1,9 @@
-# 청환 문서 뷰어 / Cheonghwan Viewer v1.1.0
+# 청환 문서 뷰어 v1.2.0
 
-Android 8+ offline read-only viewer. No advertising, login or Internet permission.
-
-- PDF: vertical continuous scrolling (lazy list), horizontal one-page swipes at normal zoom, page jump slider, width/page fit, zoom buttons, pinch and double tap, fullscreen, inverted night PDF, screen-on preference and resume last PDF page.
-- Markdown: CommonMark + GFM tables, headings, lists, emphasis and code. Raw HTML is escaped and external links/images are blocked for privacy. TXT: UTF-8, UTF-16 BOM and MS949 fallback.
-- DOCX/HWPX: basic character size, emphasis, color, paragraph alignment, tables, explicit page breaks/recorded page markers; not exact Word/Hancom pagination. DOC/HWP binary: basic text runs/tables via existing libraries, with HWP fallback. Images, fonts, complex layouts and automatic pagination may differ. Text zoom, line spacing, search and selection.
-- Android debug APK from Actions. Debug signing may change across runners; a prior installation may need uninstalling. No device tests yet.
-- Third-party: Apache POI 5.2.5, hwplib 1.1.9 (Apache-2.0), commonmark-java 0.22.0 (BSD-2-Clause), Android PdfRenderer/WebView.
+Offline, no advertising/account/Internet permission. Android 8+.
+- Home: all readable shared-storage documents after optional all-files access; alternatively select a folder via Android SAF. Search, format filters, modified/opened/name/type/size sorting. App-private folders, hidden folders and Android storage are excluded. Scan limited to 100,000 entries.
+- Recent documents: retain URI, original name and limited private copies of successfully read content URIs (250 MiB total, 50 history entries); if source permission expires the saved copy opens with a notice. Clear history to remove copies. Previous lost permissions require reselecting the source once. Long names and extension suffixes handled; signatures inspected for PDF/ZIP/OLE.
+- Office default: approximate A4 pages calculated from rendered content, page numbers and jump. Font scaling applies to inline sizes as well as default text; paragraph and table width proportions, merged cells and wrapping. Setting changes repaginate. Tables split at row groups when possible; oversized groups may be scaled. 500-page limit falls back to flow. This is not a Word/Hancom rendering engine: original pagination, images, shapes, complex merges and layouts may differ. HWP binary table extraction is best effort.
+- PDF export: Android print UI → Save as PDF, uses current HTML, fonts and layout; A4 and no margins requested. Print service may repaginate or add margins. No source mutation. PDF reading features from v1.1.0 retained.
+- MD and TXT supported. No external HTML, URLs or network requests. Generated WebView pagination script has no native bridge.
+- Debug APK via GitHub Actions. Device behavior not yet tested. Debug signing may differ across builds; uninstall previous version if Android rejects update.

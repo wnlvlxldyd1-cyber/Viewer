@@ -45,7 +45,7 @@ final class OfficeReader {
         try{return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(b)).toString().replaceFirst("^\uFEFF","");}
         catch(CharacterCodingException e){return new String(b,Charset.forName("MS949"));}
     }
-    static String size(double pt){return pt>=3&&pt<=160?"font-size:"+String.format(Locale.US,"%.2f",pt)+"pt;":"";}
+    static String size(double pt){return pt>=3&&pt<=160?"font-size:calc("+String.format(Locale.US,"%.2f",pt)+"pt * var(--scale));":"";}
     static String color(String s){return s!=null&&s.matches("#?[0-9a-fA-F]{6}")?"color:#"+s.replace("#","")+";":"";}
     static double number(String s,double fallback){try{return Double.parseDouble(s);}catch(Exception e){return fallback;}}
     static String align(String s){s=s==null?"":s.toLowerCase(Locale.ROOT);return Arrays.asList("left","right","center","justify").contains(s)?"text-align:"+s+";":s.equals("both")?"text-align:justify;":"";}
@@ -74,7 +74,7 @@ final class OfficeReader {
     static boolean yes(Object o){return Boolean.TRUE.equals(o);}
     static String hwpBinary(File f)throws Exception{
         Object h=HWPReader.fromFile(f.getAbsolutePath());List<?> sections=list(call(call(h,"getBodyText"),"getSectionList"));List<?> styles=list(call(call(h,"getDocInfo"),"getCharShapeList"));StringBuilder b=new StringBuilder();
-        for(Object sec:sections){if(b.length()>0)b.append(BREAK);for(Object p:list(call(sec,"getParagraphs")))b.append(hwpParagraph(p,styles,0));if(b.length()>LIMIT)throw new IOException("본문이 너무 큽니다.");}
+        for(Object sec:sections){if(b.length()>0&&!b.toString().endsWith(BREAK))b.append(BREAK);for(Object p:list(call(sec,"getParagraphs")))b.append(hwpParagraph(p,styles,0));if(b.length()>LIMIT)throw new IOException("본문이 너무 큽니다.");}
         if(b.length()==0||b.toString().replaceAll("<[^>]+>","").trim().isEmpty())return plain(TextExtractor.extract(HWPReader.fromFile(f.getAbsolutePath()),TextExtractMethod.InsertControlTextBetweenParagraphText));
         return b.toString();
     }
@@ -82,7 +82,7 @@ final class OfficeReader {
         if(depth>12)return "";StringBuilder b=new StringBuilder();Object div=call(call(p,"getHeader"),"getDivideSort");if(depth==0&&(yes(call(div,"isDividePage"))||yes(call(div,"isDivideSection"))))b.append(BREAK);
         b.append("<div class='p'>");List<?> chars=list(call(call(p,"getText"),"getCharList"));List<?> shapes=list(call(call(p,"getCharShape"),"getPositonShapeIdPairList"));List<?> ctrls=list(call(p,"getControlList"));int offset=0,si=0,ci=0,active=-1;StringBuilder run=new StringBuilder();
         for(Object ch:chars){while(si<shapes.size()&&integer(call(shapes.get(si),"getPosition"),Integer.MAX_VALUE)<=offset){int next=integer(call(shapes.get(si++),"getShapeId"),-1);if(next!=active){b.append(hwpRun(run,styles,active));active=next;}}int code=integer(call(ch,"getCode"),0);Object type=call(ch,"getType");String typ=String.valueOf(type);
-            if(code>31)run.append((char)code);else if(code==9)run.append('\t');else if(code==10)run.append('\n');else if(typ.equals("ControlExtend")&&ci<ctrls.size()){b.append(hwpRun(run,styles,active));Object c=ctrls.get(ci++);List<?> rows=list(call(c,"getRowList"));if(!rows.isEmpty()){b.append("<table>");for(Object row:rows){b.append("<tr>");for(Object cell:list(call(row,"getCellList"))){Object header=call(cell,"getListHeader");int cs=Math.max(1,Math.min(100,integer(call(header,"getColSpan"),1))),rs=Math.max(1,Math.min(100,integer(call(header,"getRowSpan"),1)));b.append("<td colspan='"+cs+"' rowspan='"+rs+"'>");Object paragraphs=call(cell,"getParagraphList");for(Object cp:list(call(paragraphs,"getParagraphs")))b.append(hwpParagraph(cp,styles,depth+1));b.append("</td>");}b.append("</tr>");}b.append("</table>");}}
+            if(typ.equals("Normal")&&code>31)run.append((char)code);else if(code==9)run.append('\t');else if(code==10)run.append('\n');else if(typ.equals("ControlExtend")&&ci<ctrls.size()){b.append(hwpRun(run,styles,active));Object c=ctrls.get(ci++);List<?> rows=list(call(c,"getRowList"));if(!rows.isEmpty()){b.append("<table>");for(Object row:rows){b.append("<tr>");for(Object cell:list(call(row,"getCellList"))){Object header=call(cell,"getListHeader");int cs=Math.max(1,Math.min(100,integer(call(header,"getColSpan"),1))),rs=Math.max(1,Math.min(100,integer(call(header,"getRowSpan"),1)));double cw=integer(call(header,"getWidth"),0)/100.0; b.append("<td colspan='"+cs+"' rowspan='"+rs+"' style='"+(cw>0&&cw<2000?"width:"+cw+"pt;":"")+"'>");Object paragraphs=call(cell,"getParagraphList");for(Object cp:list(call(paragraphs,"getParagraphs")))b.append(hwpParagraph(cp,styles,depth+1));b.append("</td>");}b.append("</tr>");}b.append("</table>");}}
             offset+=Math.max(1,integer(call(ch,"getCharSize"),1));}
         b.append(hwpRun(run,styles,active));if(chars.isEmpty()){Object t=call(p,"getNormalString");if(t instanceof String)b.append(escape((String)t));}return b.append("</div>").toString();
     }
@@ -115,12 +115,12 @@ final class OfficeReader {
         else if(k.equals("r")||k.equals("run")){if(word){N pr=n.child("rPr");N st=styles.get(pr.child("rStyle").attr("val"));css=(st==null?"":wordStyle(st.child("rPr")))+wordStyle(pr);}else{N st=styles.get(n.attr("charPrIDRef"));if(st!=null)css=size(number(st.attr("height"),0)/100)+color(st.attr("textColor"))+(!st.child("bold").name.isEmpty()?"font-weight:bold;":"")+(!st.child("italic").name.isEmpty()?"font-style:italic;":"");}b.append("<span style='"+css+"'>");}
         else if(k.equals("tbl"))b.append("<table>");
         else if(k.equals("tr"))b.append("<tr>");
-        else if(k.equals("tc")){N c=n.child("cellSpan");int cs=(int)Math.max(1,Math.min(100,number(word?n.child("tcPr").child("gridSpan").attr("val"):c.attr("colSpan"),1)));int rs=(int)Math.max(1,Math.min(100,number(c.attr("rowSpan"),1)));b.append("<td colspan='"+cs+"' rowspan='"+rs+"'>");}
+        else if(k.equals("tc")){N c=n.child("cellSpan");int cs=(int)Math.max(1,Math.min(100,number(word?n.child("tcPr").child("gridSpan").attr("val"):c.attr("colSpan"),1)));int rs=(int)Math.max(1,Math.min(100,number(c.attr("rowSpan"),1)));double cw=word?number(n.child("tcPr").child("tcW").attr("w"),0)/20:number(n.child("cellSz").attr("width"),0)/100; b.append("<td colspan='"+cs+"' rowspan='"+rs+"' style='"+(cw>0&&cw<2000?"width:"+cw+"pt;":"")+"'>");}
         else if(k.equals("t"))b.append(escape(n.text.toString()));
         else if(k.equals("tab"))return "&emsp;";
         else if(k.equals("lastRenderedPageBreak")||k.equals("pageBreak")||(k.equals("br")&&n.attr("type").equals("page")))return inTable?"<br>":BREAK;
         else if(k.equals("br")||k.equals("lineBreak"))return "<br>";
-        else if(Arrays.asList("pPr","rPr","tcPr","tblPr","trPr","secPr","cellSpan","cellAddr","cellSz","linesegarray","ctrl","drawing","pic").contains(k))return "";
+        else if(Arrays.asList("pPr","rPr","tcPr","tblPr","trPr","secPr","cellSpan","cellAddr","cellSz","linesegarray","drawing","pic").contains(k))return "";
         for(N c:n.kids)b.append(render(c,word,styles,paras,inTable||k.equals("tbl")));
         switch(k){case "p": b.append("</div>");if(word&&!inTable){N sp=n.child("pPr").child("sectPr");if(!sp.name.isEmpty()&&!sp.child("type").attr("val").equals("continuous"))b.append(BREAK);}break;case "r":case "run":b.append("</span>");break;case "tbl":b.append("</table>");break;case "tr":b.append("</tr>");break;case "tc":b.append("</td>");break;}
         return b.toString();
