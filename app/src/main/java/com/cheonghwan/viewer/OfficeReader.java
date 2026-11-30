@@ -26,20 +26,20 @@ final class OfficeReader {
                 String src=decode(f);
                 List<org.commonmark.Extension> extensions=Collections.singletonList(TablesExtension.create());
                 String rendered=HtmlRenderer.builder().extensions(extensions).escapeHtml(true).sanitizeUrls(true).build().render(Parser.builder().extensions(extensions).build().parse(src));
-                if(rendered.length()>LIMIT)throw new IOException("본문이 너무 큽니다.");
+                if(rendered.length()>LIMIT)throw new IOException(L.t("본문이 너무 큽니다."));
                 return rendered;
             case "doc": try(InputStream in=new FileInputStream(f); HWPFDocument doc=new HWPFDocument(in)){return wordBinary(doc);}
             case "hwp": try{return HwpView.render(f);}catch(Exception|LinkageError e){return hwpBinary(f);}
             case "docx": case "hwpx": try{return XmlDoc.render(f,ext.equals("docx"));}catch(Exception|LinkageError e){return zipped(f,ext.equals("docx"));}
-            default: throw new IOException("지원하지 않는 문서 형식입니다.");
+            default: throw new IOException(L.t("지원하지 않는 문서 형식입니다."));
         }
     }
     static String escape(String s){return s.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;").replace("'","&#39;");}
     static String plain(String s){return "<div class='plain'>"+escape(s==null?"":s).replace("\f",BREAK)+"</div>";}
     static String decode(File f)throws IOException{
-        if(f.length()>LIMIT)throw new IOException("텍스트 파일이 너무 큽니다.");
+        if(f.length()>LIMIT)throw new IOException(L.t("텍스트 파일이 너무 큽니다."));
         ByteArrayOutputStream out=new ByteArrayOutputStream();
-        try(InputStream in=new FileInputStream(f)){byte[] b=new byte[8192];for(int n;(n=in.read(b))!=-1;){out.write(b,0,n);if(out.size()>LIMIT)throw new IOException("텍스트 파일이 너무 큽니다.");}}
+        try(InputStream in=new FileInputStream(f)){byte[] b=new byte[8192];for(int n;(n=in.read(b))!=-1;){out.write(b,0,n);if(out.size()>LIMIT)throw new IOException(L.t("텍스트 파일이 너무 큽니다."));}}
         byte[] b=out.toByteArray();
         if(b.length>=2&&((b[0]==(byte)0xff&&b[1]==(byte)0xfe)||(b[0]==(byte)0xfe&&b[1]==(byte)0xff)))return new String(b,StandardCharsets.UTF_16);
         try{return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(b)).toString().replaceFirst("^\uFEFF","");}
@@ -77,7 +77,7 @@ final class OfficeReader {
                 for(int row=0;row<table.numRows();row++){TableRow tr=table.getRow(row);b.append("<tr>");for(int cell=0;cell<tr.numCells();cell++){TableCell tc=tr.getCell(cell);b.append("<td>");for(int j=0;j<tc.numParagraphs();j++)b.append(wordParagraph(tc.getParagraph(j)));b.append("</td>");}b.append("</tr>");}b.append("</table>");
                 while(i+1<r.numParagraphs()&&r.getParagraph(i+1).getStartOffset()<table.getEndOffset())i++;
             }else b.append(wordParagraph(p));
-            if(b.length()>LIMIT)throw new IOException("본문이 너무 큽니다.");
+            if(b.length()>LIMIT)throw new IOException(L.t("본문이 너무 큽니다."));
         }return b.toString();
     }
     static String wordParagraph(Paragraph p){
@@ -92,7 +92,7 @@ final class OfficeReader {
     static boolean yes(Object o){return Boolean.TRUE.equals(o);}
     static String hwpBinary(File f)throws Exception{
         Object h=HWPReader.fromFile(f.getAbsolutePath());List<?> sections=list(call(call(h,"getBodyText"),"getSectionList"));List<?> styles=list(call(call(h,"getDocInfo"),"getCharShapeList"));StringBuilder b=new StringBuilder();
-        for(Object sec:sections){if(b.length()>0&&!b.toString().endsWith(BREAK))b.append(BREAK);for(Object p:list(call(sec,"getParagraphs")))b.append(hwpParagraph(p,styles,0));if(b.length()>LIMIT)throw new IOException("본문이 너무 큽니다.");}
+        for(Object sec:sections){if(b.length()>0&&!b.toString().endsWith(BREAK))b.append(BREAK);for(Object p:list(call(sec,"getParagraphs")))b.append(hwpParagraph(p,styles,0));if(b.length()>LIMIT)throw new IOException(L.t("본문이 너무 큽니다."));}
         if(b.length()==0||b.toString().replaceAll("<[^>]+>","").trim().isEmpty())return plain(TextExtractor.extract(HWPReader.fromFile(f.getAbsolutePath()),TextExtractMethod.InsertControlTextBetweenParagraphText));
         return b.toString();
     }
@@ -112,16 +112,16 @@ final class OfficeReader {
         List<N> all(String n){List<N> out=new ArrayList<>();for(N c:kids){if(c.name.equals(n))out.add(c);out.addAll(c.all(n));}return out;}
     }
     static N xml(ZipFile z,ZipEntry e)throws Exception{
-        if(e==null)return new N("");if(e.getSize()>LIMIT)throw new IOException("XML 크기 제한");
+        if(e==null)return new N("");if(e.getSize()>LIMIT)throw new IOException(L.t("XML 크기 제한"));
         XmlPullParser p=Xml.newPullParser();p.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES,true);N root=new N("root");Deque<N> stack=new ArrayDeque<>();stack.push(root);int count=0;
-        try(InputStream raw=z.getInputStream(e);InputStream in=new Bounded(raw)){p.setInput(in,null);for(int ev=p.nextToken();ev!=XmlPullParser.END_DOCUMENT;ev=p.nextToken()){if(ev==XmlPullParser.DOCDECL)throw new IOException("DTD 미지원");if(ev==XmlPullParser.START_TAG){if(stack.size()>100||++count>300000)throw new IOException("복잡한 XML 문서");N n=new N(p.getName());for(int i=0;i<p.getAttributeCount();i++)n.a.put(p.getAttributeName(i),p.getAttributeValue(i));stack.peek().kids.add(n);stack.push(n);}else if(ev==XmlPullParser.END_TAG)stack.pop();else if((ev==XmlPullParser.TEXT||ev==XmlPullParser.CDSECT||ev==XmlPullParser.ENTITY_REF)&&p.getText()!=null)stack.peek().text.append(p.getText());}}return root;
+        try(InputStream raw=z.getInputStream(e);InputStream in=new Bounded(raw)){p.setInput(in,null);for(int ev=p.nextToken();ev!=XmlPullParser.END_DOCUMENT;ev=p.nextToken()){if(ev==XmlPullParser.DOCDECL)throw new IOException(L.t("DTD 미지원"));if(ev==XmlPullParser.START_TAG){if(stack.size()>100||++count>300000)throw new IOException(L.t("복잡한 XML 문서"));N n=new N(p.getName());for(int i=0;i<p.getAttributeCount();i++)n.a.put(p.getAttributeName(i),p.getAttributeValue(i));stack.peek().kids.add(n);stack.push(n);}else if(ev==XmlPullParser.END_TAG)stack.pop();else if((ev==XmlPullParser.TEXT||ev==XmlPullParser.CDSECT||ev==XmlPullParser.ENTITY_REF)&&p.getText()!=null)stack.peek().text.append(p.getText());}}return root;
     }
     static String zipped(File f,boolean word)throws Exception{
         StringBuilder b=new StringBuilder();try(ZipFile z=new ZipFile(f)){Map<String,N> styles=new HashMap<>(),paras=new HashMap<>();N header=xml(z,z.getEntry(word?"word/styles.xml":"Contents/header.xml"));
             for(N n:header.all(word?"style":"charPr"))styles.put(n.attr(word?"styleId":"id"),n);
             if(!word)for(N n:header.all("paraPr"))paras.put(n.attr("id"),n);
             List<ZipEntry> parts=new ArrayList<>();Enumeration<? extends ZipEntry> es=z.entries();while(es.hasMoreElements()){ZipEntry e=es.nextElement();if(word?e.getName().equals("word/document.xml"):e.getName().matches("(?i)Contents/section[0-9]+\\.xml"))parts.add(e);}
-            parts.sort(Comparator.comparingInt(e->(int)number(e.getName().replaceAll("[^0-9]",""),0)));if(parts.isEmpty())throw new IOException("문서 본문을 찾을 수 없습니다.");long sum=0;for(ZipEntry e:parts){if((sum+=Math.max(0,e.getSize()))>LIMIT)throw new IOException("XML 크기 제한");if(b.length()>0)b.append(BREAK);b.append(render(xml(z,e),word,styles,paras,false));if(b.length()>LIMIT)throw new IOException("본문이 너무 큽니다.");}
+            parts.sort(Comparator.comparingInt(e->(int)number(e.getName().replaceAll("[^0-9]",""),0)));if(parts.isEmpty())throw new IOException(L.t("문서 본문을 찾을 수 없습니다."));long sum=0;for(ZipEntry e:parts){if((sum+=Math.max(0,e.getSize()))>LIMIT)throw new IOException(L.t("XML 크기 제한"));if(b.length()>0)b.append(BREAK);b.append(render(xml(z,e),word,styles,paras,false));if(b.length()>LIMIT)throw new IOException(L.t("본문이 너무 큽니다."));}
         }return b.toString();
     }
     static boolean on(N n){return !n.name.isEmpty()&&!Arrays.asList("0","false","off").contains(n.attr("val"));}
@@ -143,5 +143,5 @@ final class OfficeReader {
         switch(k){case "p": b.append("</div>");if(word&&!inTable){N sp=n.child("pPr").child("sectPr");if(!sp.name.isEmpty()&&!sp.child("type").attr("val").equals("continuous"))b.append(BREAK);}break;case "r":case "run":b.append("</span>");break;case "tbl":b.append("</table>");break;case "tr":b.append("</tr>");break;case "tc":b.append("</td>");break;}
         return b.toString();
     }
-    static final class Bounded extends FilterInputStream{int left=LIMIT;Bounded(InputStream in){super(in);}public int read()throws IOException{if(left<=0)throw new IOException("XML 크기 제한");int n=super.read();if(n>=0)left--;return n;}public int read(byte[] b,int o,int l)throws IOException{if(left<=0)throw new IOException("XML 크기 제한");int n=super.read(b,o,Math.min(l,left));if(n>0)left-=n;return n;}}
+    static final class Bounded extends FilterInputStream{int left=LIMIT;Bounded(InputStream in){super(in);}public int read()throws IOException{if(left<=0)throw new IOException(L.t("XML 크기 제한"));int n=super.read();if(n>=0)left--;return n;}public int read(byte[] b,int o,int l)throws IOException{if(left<=0)throw new IOException(L.t("XML 크기 제한"));int n=super.read(b,o,Math.min(l,left));if(n>0)left-=n;return n;}}
 }

@@ -27,13 +27,13 @@ final class HwpEdit {
 
     static int apply(File src,Map<String,String> edits,OutputStream out)throws Exception{
         HWPFile h=HWPReader.fromFile(src.getAbsolutePath());
-        if(h==null)throw new IOException("한글 문서를 읽을 수 없습니다.");
-        if(h.getFileHeader().isDistribution())throw new IOException("배포용 문서는 편집할 수 없어요.");
+        if(h==null)throw new IOException(L.t("한글 문서를 읽을 수 없습니다."));
+        if(h.getFileHeader().isDistribution())throw new IOException(L.t("배포용 문서는 편집할 수 없어요."));
         int n=0;
         for(Map.Entry<String,String> e:edits.entrySet()){
             Paragraph p=find(h,e.getKey());
-            if(p==null)throw new IOException("바꿀 문단을 찾지 못했어요: "+e.getKey());
-            if(!HwpView.editableParagraph(p))throw new IOException("표·그림이 들어 있는 문단은 바꿀 수 없어요.");
+            if(p==null)throw new IOException(L.t("바꿀 문단을 찾지 못했어요: ")+e.getKey());
+            if(!HwpView.editableParagraph(p))throw new IOException(L.t("표·그림이 들어 있는 문단은 바꿀 수 없어요."));
             setText(p,e.getValue());n++;
         }
         // hwplib은 Scripts 저장소를 늘 만들기 때문에, 원본에 스크립트가 없으면 빈 스크립트를 채워야 다시 열린다.

@@ -19,6 +19,7 @@ import kr.dogfoot.hwplib.object.bodytext.control.table.Row;
 import kr.dogfoot.hwplib.object.bodytext.paragraph.Paragraph;
 import kr.dogfoot.hwplib.object.bodytext.paragraph.ParagraphList;
 import kr.dogfoot.hwplib.object.bodytext.paragraph.charshape.CharPositionShapeIdPair;
+import kr.dogfoot.hwplib.object.bodytext.paragraph.lineseg.LineSegItem;
 import kr.dogfoot.hwplib.object.bodytext.paragraph.text.HWPChar;
 import kr.dogfoot.hwplib.object.bodytext.paragraph.text.HWPCharType;
 import kr.dogfoot.hwplib.object.docinfo.BinData;
@@ -56,13 +57,13 @@ final class HwpView {
     private final HWPFile h;private final DocInfo info;private final boolean editable;
     private final Map<Integer,String> charCss=new HashMap<>(),paraCss=new HashMap<>();
     private long imageBytes=0,contentWidth=0,leftEdge=0;private boolean pageNumbers=false;private int depth=0,outlineId=1;
-    private final Map<Integer,int[]> counters=new HashMap<>();private int headings=0;
+    private final Map<Integer,int[]> counters=new HashMap<>();private int headings=0,paragraphs=0,linedParagraphs=0,lastY=-1;private boolean multiColumn=false,margins=false;
 
     private HwpView(HWPFile h){this.h=h;info=h.getDocInfo();editable=!h.getFileHeader().isDistribution();}
 
     static String render(File f)throws Exception{
         HWPFile h=HWPReader.fromFile(f.getAbsolutePath());
-        if(h==null)throw new IOException("한글 문서를 읽을 수 없습니다.");
+        if(h==null)throw new IOException(L.t("한글 문서를 읽을 수 없습니다."));
         return new HwpView(h).build();
     }
 
@@ -71,21 +72,23 @@ final class HwpView {
         List<Section> sections=h.getBodyText().getSectionList();
         for(int si=0;si<sections.size();si++){
             Section s=sections.get(si);if(si>0&&body.length()>0&&!body.toString().endsWith(OfficeReader.BREAK))body.append(OfficeReader.BREAK);
+            lastY=-1;multiColumn=false;
+            for(int pi=0;pi<s.getParagraphCount()&&!multiColumn;pi++){Paragraph p=s.getParagraph(pi);if(p.getControlList()!=null)for(Control c:p.getControlList())if(c instanceof ControlColumnDefine&&((ControlColumnDefine)c).getHeader().getProperty().getColumnCount()>1)multiColumn=true;}
             for(int pi=0;pi<s.getParagraphCount();pi++){
                 Paragraph p=s.getParagraph(pi);
                 if(p.getControlList()!=null)for(Control c:p.getControlList()){
                     if(c instanceof ControlSectionDefine){ControlSectionDefine sd=(ControlSectionDefine)c;if(sd.getHeader()!=null&&sd.getHeader().getNumberParaShapeId()>0)outlineId=sd.getHeader().getNumberParaShapeId();
                         if(page==null){page=sd.getPageDef();long w=page.getProperty().getPaperDirection()==PaperDirection.Landscape?page.getPaperHeight():page.getPaperWidth();leftEdge=page.getLeftMargin()+page.getGutterMargin();contentWidth=Math.max(0,w-leftEdge-page.getRightMargin());}}
-                    if(header.isEmpty()&&c instanceof ControlHeader)header=list(((ControlHeader)c).getParagraphList(),null);
-                    if(footer.isEmpty()&&c instanceof ControlFooter)footer=list(((ControlFooter)c).getParagraphList(),null);
+                    if(header.isEmpty()&&c instanceof ControlHeader){margins=true;try{header=list(((ControlHeader)c).getParagraphList(),null);}finally{margins=false;}}
+                    if(footer.isEmpty()&&c instanceof ControlFooter){margins=true;try{footer=list(((ControlFooter)c).getParagraphList(),null);}finally{margins=false;}}
                     if(c instanceof ControlPageNumberPosition)pageNumbers=true;
                 }
                 body.append(paragraph(p,editable?"s"+si+".p"+pi:null,pi==0&&si==0));
-                if(body.length()>OfficeReader.LIMIT+IMAGE_BUDGET*4/3)throw new IOException("본문이 너무 큽니다.");
+                if(body.length()>OfficeReader.LIMIT+IMAGE_BUDGET*4/3)throw new IOException(L.t("본문이 너무 큽니다."));
             }
         }
         StringBuilder b=new StringBuilder();
-        b.append("<div id='docpage' hidden data-kind='hwp' data-editable='").append(editable?1:0).append("' data-folio='").append(pageNumbers?1:0).append('\'');
+        b.append("<div id='docpage' hidden data-kind='hwp' data-exact='").append(paragraphs>0&&linedParagraphs*10>=paragraphs*8?1:0).append("' data-editable='").append(editable?1:0).append("' data-folio='").append(pageNumbers?1:0).append('\'');
         if(page!=null){
             double w=page.getPaperWidth(),ht=page.getPaperHeight();if(page.getProperty().getPaperDirection()==PaperDirection.Landscape){double t=w;w=ht;ht=t;}
             b.append(" data-w='").append(px(w)).append("' data-h='").append(px(ht)).append("' data-t='").append(px(page.getTopMargin()+page.getHeaderMargin()))
@@ -242,37 +245,74 @@ final class HwpView {
     }
     static boolean invisible(Control c){ControlType t=c.getType();return t==ControlType.SectionDefine||t==ControlType.ColumnDefine||t==ControlType.PageHide||t==ControlType.PageNumberPosition||t==ControlType.PageOddEvenAdjust||t==ControlType.Bookmark||t==ControlType.IndexMark||t==ControlType.NewNumber||t==ControlType.Header||t==ControlType.Footer;}
 
+    /** 한 줄 정보: 시작 위치(WCHAR), 줄 간격 포함 높이(HWPUNIT), 쪽의 첫 줄 여부 */
+    private static final class Line{final long start;final int pitch,y;boolean pageStart;Line(long s,int h,int y,boolean p){start=s;pitch=h;this.y=y;pageStart=p;}}
+    /** 한글이 저장해 둔 줄 배치(줄 시작 위치·높이·쪽 첫 줄). 없으면 빈 목록 */
+    private static List<Line> lines(Paragraph p){
+        if(p.getLineSeg()==null)return Collections.emptyList();
+        List<LineSegItem> segs=p.getLineSeg().getLineSegItemList();if(segs==null||segs.isEmpty())return Collections.emptyList();
+        boolean flagged=false;for(LineSegItem s:segs)if(s.getTag().getFirstSegmentAtLine()){flagged=true;break;}
+        List<Line> out=new ArrayList<>();long last=-1;
+        for(LineSegItem s:segs){
+            if(flagged&&!s.getTag().getFirstSegmentAtLine())continue;
+            long st=s.getTextStartPosition();if(st<=last)continue;last=st;
+            out.add(new Line(st,s.getLineHeight()+s.getLineSpace(),s.getLineVerticalPosition(),s.getTag().isFirstLineAtPage()));
+        }
+        if(!out.isEmpty()&&out.get(0).start!=0)return Collections.emptyList();
+        return out;
+    }
+
     private String paragraph(Paragraph p,String key,boolean first){
         if(depth>12)return "";depth++;
         try{
-            StringBuilder b=new StringBuilder();
-            if(!first&&depth==1&&p.getHeader()!=null&&(p.getHeader().getDivideSort().isDividePage()||p.getHeader().getDivideSort().isDivideSection()))b.append(OfficeReader.BREAK);
+            StringBuilder b=new StringBuilder();boolean broke=false;
+            if(!first&&depth==1&&p.getHeader()!=null&&(p.getHeader().getDivideSort().isDividePage()||p.getHeader().getDivideSort().isDivideSection())){b.append(OfficeReader.BREAK);broke=true;}
             String ps=paraStyle(p.getHeader()==null?-1:p.getHeader().getParaShapeId());
-            if(!first&&depth==1&&ps.contains("--break:1"))b.append(OfficeReader.BREAK);
+            if(!first&&!broke&&depth==1&&ps.contains("--break:1")){b.append(OfficeReader.BREAK);broke=true;}
+            List<Line> lines=lines(p);boolean lined=!lines.isEmpty();
+            boolean body=depth==1&&!margins;
+            if(body){paragraphs++;if(lined)linedParagraphs++;
+                // 한글은 쪽의 첫 줄 표시를 거의 쓰지 않는다. 세로 위치가 되돌아가면 새 쪽이다(다단 구역 제외)
+                for(Line l:lines){if(!multiColumn&&lastY>=0&&l.y<lastY-50)l.pageStart=true;lastY=l.y;}}
+            if(lined&&body&&!first&&!broke&&lines.get(0).pageStart)b.append(OfficeReader.BREAK);
             List<CharPositionShapeIdPair> shapes=p.getCharShape()==null?Collections.emptyList():p.getCharShape().getPositonShapeIdPairList();
             int firstShape=shapes.isEmpty()?-1:(int)shapes.get(0).getShapeId();
             boolean canEdit=key!=null&&editableParagraph(p);
             int level=outlineLevel(p.getHeader()==null?-1:p.getHeader().getParaShapeId());
-            b.append("<div class='p hp'").append(canEdit?" data-k='"+key+"'":"").append(level>0&&depth==1?" data-h='"+level+"' data-hid='h"+(headings++)+"'":"").append(" style=\"").append(ps.replace("--break:1;","")).append(charStyle(firstShape)).append("\">");
-            if(p.getHeader()!=null)b.append(head(p.getHeader().getParaShapeId(),firstShape));
+            String justify=ps.contains("text-align-last:justify")?" jd":ps.contains("text-align:justify")?" j":"";
+            b.append("<div class='p hp").append(lined?" lined"+justify:"").append("'").append(canEdit?" data-k='"+key+"'":"").append(level>0&&depth==1?" data-h='"+level+"' data-hid='h"+(headings++)+"'":"").append(" style=\"").append(ps.replace("--break:1;","")).append(charStyle(firstShape)).append("\">");
+            StringBuilder out=lined?new StringBuilder():b;int li=0;boolean objectInLine=false;
+            if(p.getHeader()!=null)out.append(head(p.getHeader().getParaShapeId(),firstShape));
             List<HWPChar> chars=p.getText()==null?Collections.emptyList():p.getText().getCharList();
             List<Control> controls=p.getControlList()==null?Collections.emptyList():p.getControlList();
             int offset=0,si=0,ci=0,active=firstShape;StringBuilder run=new StringBuilder();
             for(HWPChar ch:chars){
-                while(si<shapes.size()&&shapes.get(si).getPosition()<=offset){int next=(int)shapes.get(si++).getShapeId();if(next!=active){flush(b,run,active);active=next;}}
+                if(lined&&li+1<lines.size()&&lines.get(li+1).start<=offset){
+                    flush(out,run,active);closeLine(b,out,lines.get(li),li==0,false,objectInLine);objectInLine=false;li++;
+                    while(li+1<lines.size()&&lines.get(li+1).start<=offset)li++;
+                    if(body&&lines.get(li).pageStart)b.append("<span class='pagebreak lb'></span>");
+                }
+                while(si<shapes.size()&&shapes.get(si).getPosition()<=offset){int next=(int)shapes.get(si++).getShapeId();if(next!=active){flush(out,run,active);active=next;}}
                 int code=ch.getCode();HWPCharType t=ch.getType();
                 if(t==HWPCharType.Normal)run.append((char)code);
-                else if(t==HWPCharType.ControlChar){if(code==10)run.append('\n');else if(code==24)run.append('-');else if(code==30||code==31)run.append(' ');}
+                else if(t==HWPCharType.ControlChar){if(code==10)run.append('\n');else if(code==24)run.append('-');else if(code==30||code==31)run.append('\u00a0');}
                 else if(t==HWPCharType.ControlInline){if(code==9)run.append('\t');}
                 else if(t==HWPCharType.ControlExtend&&ci<controls.size()){
                     Control c=controls.get(ci);String inner=control(c,key==null?null:key+".c"+ci,active);ci++;
-                    if(!inner.isEmpty()){flush(b,run,active);b.append(inner);}
+                    if(!inner.isEmpty()){flush(out,run,active);out.append(inner);objectInLine=true;}
                 }
                 offset+=Math.max(1,ch.getCharSize());
             }
-            flush(b,run,active);
+            flush(out,run,active);
+            if(lined)closeLine(b,out,lines.get(li),li==0,true,objectInLine);
             return b.append("</div>").toString();
         }finally{depth--;}
+    }
+    /** 한 줄을 감싼다. 표·그림이 든 줄은 높이를 정하지 않는다 */
+    private void closeLine(StringBuilder b,StringBuilder line,Line l,boolean first,boolean last,boolean object){
+        b.append("<span class='ln").append(first?" first":"").append(last?" last":"").append("'");
+        if(!object&&l.pitch>0&&l.pitch<200000)b.append(" style='line-height:").append(px(l.pitch)).append("px'");
+        b.append(">").append(line).append("</span>");line.setLength(0);
     }
     private void flush(StringBuilder b,StringBuilder run,int shape){
         if(run.length()==0)return;
@@ -359,7 +399,7 @@ final class HwpView {
                 }
             }
         }catch(Exception ignored){}
-        if(img==null)img="<span class='noimg' style='display:block;"+size+"'>그림</span>";
+        if(img==null)img="<span class='noimg' style='display:block;"+size+"'>"+L.t("그림")+"</span>";
         return place(hd,img,true);
     }
     static String mime(String ext,byte[] d){

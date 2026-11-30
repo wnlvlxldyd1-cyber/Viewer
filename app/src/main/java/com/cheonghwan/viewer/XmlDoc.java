@@ -43,7 +43,7 @@ final class XmlDoc {
     }
     static X parse(ZipFile z,String name)throws Exception{ZipEntry e=z.getEntry(name);return e==null?X.NONE:parse(z,e);}
     static X parse(ZipFile z,ZipEntry e)throws Exception{
-        if(e.getSize()>OfficeReader.LIMIT)throw new IOException("XML 크기 제한");
+        if(e.getSize()>OfficeReader.LIMIT)throw new IOException(L.t("XML 크기 제한"));
         SAXParserFactory f=SAXParserFactory.newInstance();f.setNamespaceAware(true);
         try{f.setFeature("http://xml.org/sax/features/external-general-entities",false);}catch(Exception ignored){}
         try{f.setFeature("http://xml.org/sax/features/external-parameter-entities",false);}catch(Exception ignored){}
@@ -51,7 +51,7 @@ final class XmlDoc {
         DefaultHandler h=new DefaultHandler(){
             X cur=root;int count=0,depth=0;
             @Override public void startElement(String uri,String local,String q,Attributes at)throws SAXException{
-                if(++count>400000||++depth>120)throw new SAXException("복잡한 XML 문서");
+                if(++count>400000||++depth>120)throw new SAXException(L.t("복잡한 XML 문서"));
                 String ln=local==null||local.isEmpty()?(q.contains(":")?q.substring(q.indexOf(':')+1):q):local;
                 X n=new X(ln,null);n.parent=cur;
                 for(int i=0;i<at.getLength();i++){String k=at.getLocalName(i);if(k==null||k.isEmpty())k=at.getQName(i);n.a.put(at.getQName(i),at.getValue(i));n.a.putIfAbsent(k,at.getValue(i));}
@@ -72,7 +72,7 @@ final class XmlDoc {
     private final ZipFile z;private final boolean word;
     private final Map<String,X> charPr=new HashMap<>(),paraPr=new HashMap<>(),styles=new HashMap<>(),borderFill=new HashMap<>();
     private final Map<String,String> fonts=new HashMap<>(),bins=new HashMap<>(),rels=new HashMap<>();
-    private X docDefaults=X.NONE;private int headings=0;private long imageBytes=0;private int part=0;private boolean pageNumbers=false;private String header="",footer="";
+    private X docDefaults=X.NONE;private int headings=0;private long imageBytes=0;private int part=0;private boolean pageNumbers=false,multiColumn=false;private int lastY=-1,savedBreaks=0,midBreaks=0;private String header="",footer="";
 
     private XmlDoc(ZipFile z,boolean word){this.z=z;this.word=word;}
 
@@ -95,17 +95,18 @@ final class XmlDoc {
             for(X face:hd.all("fontface"))if(face.attr("lang").equalsIgnoreCase("HANGUL"))for(X font:face.all("font"))fonts.put(font.attr("id"),font.attr("face"));
             X man=parse(z,"Contents/content.hpf");for(X it:man.all("item"))bins.put(it.attr("id"),it.attr("href"));
         }
-        List<String> names=parts(z,word);if(names.isEmpty())throw new IOException("문서 본문을 찾을 수 없습니다.");
+        List<String> names=parts(z,word);if(names.isEmpty())throw new IOException(L.t("문서 본문을 찾을 수 없습니다."));
         StringBuilder body=new StringBuilder();String page="";long sum=0;
         for(int i=0;i<names.size();i++){
-            part=i;ZipEntry e=z.getEntry(names.get(i));if((sum+=Math.max(0,e.getSize()))>OfficeReader.LIMIT)throw new IOException("XML 크기 제한");
+            part=i;ZipEntry e=z.getEntry(names.get(i));if((sum+=Math.max(0,e.getSize()))>OfficeReader.LIMIT)throw new IOException(L.t("XML 크기 제한"));
             X root=parse(z,e);number(root);
+            lastY=-1;multiColumn=false;if(!word)for(X c:root.all("colPr"))if(num(c.attr("colCount"),1)>1)multiColumn=true;
             if(page.isEmpty())page=word?wordPage(root):hwpxPage(root);
             if(i>0&&body.length()>0)body.append(OfficeReader.BREAK);
             body.append(node(root,false));
-            if(body.length()>OfficeReader.LIMIT+IMAGE_BUDGET*4/3)throw new IOException("본문이 너무 큽니다.");
+            if(body.length()>OfficeReader.LIMIT+IMAGE_BUDGET*4/3)throw new IOException(L.t("본문이 너무 큽니다."));
         }
-        StringBuilder b=new StringBuilder("<div id='docpage' hidden data-kind='").append(word?"docx":"hwpx").append("' data-editable='1' data-folio='").append(word||pageNumbers?1:0).append("'").append(page).append("></div>");
+        StringBuilder b=new StringBuilder("<div id='docpage' hidden data-kind='").append(word?"docx":"hwpx").append("' data-exact='").append(!word&&savedBreaks>0&&midBreaks==0?1:0).append("' data-editable='1' data-folio='").append(word||pageNumbers?1:0).append("'").append(page).append("></div>");
         if(!header.isEmpty())b.append("<template id='doc-header'>").append(header).append("</template>");
         if(!footer.isEmpty())b.append("<template id='doc-footer'>").append(footer).append("</template>");
         return b.append(body).toString();
@@ -179,6 +180,14 @@ final class XmlDoc {
             if(level>9)level=0;}
         else{css=hwpxPara(n.attr("paraPrIDRef"));br=n.attr("pageBreak").equals("1");X pp=paraPr.get(n.attr("paraPrIDRef"));if(pp!=null&&pp.child("heading").attr("type").equalsIgnoreCase("OUTLINE"))level=(int)num(pp.child("heading").attr("level"),0)+1;}
         boolean table=inTable(n);
+        if(!word&&!sub&&!table&&n.parent!=null&&n.parent.name.equals("sec")){
+            // 한글이 저장한 줄 배치: 세로 위치가 되돌아가면 그 줄부터 새 쪽
+            boolean firstLine=true;
+            for(X seg:n.child("linesegarray").kids){if(!seg.name.equals("lineseg"))continue;int y=(int)num(seg.attr("vertpos"),-1);if(y<0)continue;
+                boolean reset=!multiColumn&&lastY>=0&&y<lastY-50;
+                if(reset){if(firstLine&&num(seg.attr("textpos"),0)==0){if(!br){br=true;savedBreaks++;}}else midBreaks++;}
+                lastY=y;firstLine=false;}
+        }
         if(!sub&&!table&&br)b.append(OfficeReader.BREAK);
         boolean edit=!sub&&n.pi>=0&&!n.has(LOCKED);
         b.append("<div class='p hp'").append(edit?" data-k='x"+part+"."+n.pi+"'":"").append(level>0&&!sub&&!table?" data-h='"+Math.min(7,level)+"' data-hid='h"+(headings++)+"'":"").append(" style=\"").append(css).append("\">");
@@ -187,6 +196,8 @@ final class XmlDoc {
         if(word&&!sub&&!table){X sp=n.child("pPr").child("sectPr");if(sp.exists()&&!sp.child("type").attr("val").equals("continuous"))b.append(OfficeReader.BREAK);}
         return b.toString();
     }
+    /** 셀 안쪽 여백(HWPUNIT). 범위를 벗어난 값(기본값 표시)은 0 */
+    private static String margin(String v){double d=num(v,0);return px(d<0||d>20000?0:d/75);}
     static boolean on(X n){return n.exists()&&!Arrays.asList("0","false","off").contains(n.attr("val"));}
 
     // ── 한글(HWPX) 모양 ──
@@ -296,7 +307,7 @@ final class XmlDoc {
                     String fill=pr.child("shd").attr("fill");if(fill.matches("[0-9a-fA-F]{6}")&&!fill.equalsIgnoreCase("FFFFFF"))st.append("background:#").append(fill).append(';');}
                 else{X span=tc.child("cellSpan");cs=(int)Math.max(1,Math.min(100,num(span.attr("colSpan"),1)));rs=(int)Math.max(1,Math.min(100,num(span.attr("rowSpan"),1)));
                     X sz=tc.child("cellSz");double cw=num(sz.attr("width"),0),ch=num(sz.attr("height"),0);if(cw>0)st.append(String.format(Locale.US,"width:%.2fpt;",cw/100));if(ch>0)st.append("height:").append(px(ch/75)).append("px;");
-                    X m=tc.child("cellMargin");if(m.exists())st.append("padding:").append(px(num(m.attr("top"),0)/75)).append("px ").append(px(num(m.attr("right"),0)/75)).append("px ").append(px(num(m.attr("bottom"),0)/75)).append("px ").append(px(num(m.attr("left"),0)/75)).append("px;");
+                    X m=tc.attr("hasMargin").equals("1")?tc.child("cellMargin"):n.child("inMargin");if(m.exists())st.append("padding:").append(margin(m.attr("top"))).append("px ").append(margin(m.attr("right"))).append("px ").append(margin(m.attr("bottom"))).append("px ").append(margin(m.attr("left"))).append("px;");
                     st.append(hwpxBorder(tc.attr("borderFillIDRef")));
                     String va=tc.child("subList").attr("vertAlign").toUpperCase(Locale.ROOT);if(va.equals("CENTER"))st.append("vertical-align:middle;");else if(va.equals("BOTTOM"))st.append("vertical-align:bottom;");}
                 b.append("<td colspan='").append(cs).append("' rowspan='").append(rs).append("' style=\"").append(st).append("\">");
@@ -334,7 +345,7 @@ final class XmlDoc {
                 catch(Exception ignored){}
             }
         }
-        if(img==null)img="<span class='noimg' style='display:block;"+(size.isEmpty()?"width:120px;height:80px;":size)+"'>그림</span>";
+        if(img==null)img="<span class='noimg' style='display:block;"+(size.isEmpty()?"width:120px;height:80px;":size)+"'>"+L.t("그림")+"</span>";
         return inline?"<span style='display:inline-block;vertical-align:bottom;text-indent:0'>"+img+"</span>":"<div class='gso' style='display:table;margin:4px auto;text-indent:0'>"+img+"</div>";
     }
 
@@ -342,20 +353,20 @@ final class XmlDoc {
     static int edit(File src,boolean word,Map<String,String> edits,OutputStream out)throws Exception{
         Map<Integer,Map<Integer,String>> byPart=new TreeMap<>();
         for(Map.Entry<String,String> e:edits.entrySet()){
-            String[] k=e.getKey().split("\\.");if(k.length!=2||!k[0].startsWith("x"))throw new IOException("잘못된 문단 위치: "+e.getKey());
+            String[] k=e.getKey().split("\\.");if(k.length!=2||!k[0].startsWith("x"))throw new IOException(L.t("잘못된 문단 위치: ")+e.getKey());
             byPart.computeIfAbsent(Integer.parseInt(k[0].substring(1)),x->new TreeMap<>()).put(Integer.parseInt(k[1]),e.getValue());
         }
         Map<String,byte[]> replaced=new HashMap<>();int n=0;
         try(ZipFile z=new ZipFile(src)){
             List<String> names=parts(z,word);
             for(Map.Entry<Integer,Map<Integer,String>> pe:byPart.entrySet()){
-                if(pe.getKey()<0||pe.getKey()>=names.size())throw new IOException("본문 파트를 찾지 못했어요.");
+                if(pe.getKey()<0||pe.getKey()>=names.size())throw new IOException(L.t("본문 파트를 찾지 못했어요."));
                 String name=names.get(pe.getKey());Document doc;
                 try(InputStream in=new OfficeReader.Bounded(z.getInputStream(z.getEntry(name)))){doc=builder().parse(in);}
                 NodeList ps=doc.getElementsByTagNameNS("*","p");
                 for(Map.Entry<Integer,String> te:pe.getValue().entrySet()){
-                    int i=te.getKey();if(i<0||i>=ps.getLength())throw new IOException("바꿀 문단을 찾지 못했어요.");
-                    Element p=(Element)ps.item(i);if(locked(p))throw new IOException("표·그림이 들어 있는 문단은 바꿀 수 없어요.");
+                    int i=te.getKey();if(i<0||i>=ps.getLength())throw new IOException(L.t("바꿀 문단을 찾지 못했어요."));
+                    Element p=(Element)ps.item(i);if(locked(p))throw new IOException(L.t("표·그림이 들어 있는 문단은 바꿀 수 없어요."));
                     if(word)setWord(p,HwpEdit.normalize(te.getValue()));else setHwpx(p,HwpEdit.normalize(te.getValue()));n++;
                 }
                 doc.setXmlStandalone(true);
