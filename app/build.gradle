@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
     namespace 'com.cheonghwan.viewer'
     compileSdk 35
-    defaultConfig { applicationId 'com.cheonghwan.viewer'; minSdk 26; targetSdk 34; versionCode 3; versionName '1.2.0' }
+    defaultConfig { applicationId 'com.cheonghwan.viewer'; minSdk 26; targetSdk 34; versionCode 5; versionName '1.3.1' }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     packaging { resources { excludes += ['META-INF/DEPENDENCIES','META-INF/LICENSE*','META-INF/NOTICE*','META-INF/INDEX.LIST','META-INF/versions/**'] } }
 }
