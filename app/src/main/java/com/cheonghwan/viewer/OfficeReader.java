@@ -29,8 +29,8 @@ final class OfficeReader {
                 if(rendered.length()>LIMIT)throw new IOException("본문이 너무 큽니다.");
                 return rendered;
             case "doc": try(InputStream in=new FileInputStream(f); HWPFDocument doc=new HWPFDocument(in)){return wordBinary(doc);}
-            case "hwp": return hwpBinary(f);
-            case "docx": case "hwpx": return zipped(f,ext.equals("docx"));
+            case "hwp": try{return HwpView.render(f);}catch(Exception|LinkageError e){return hwpBinary(f);}
+            case "docx": case "hwpx": try{return XmlDoc.render(f,ext.equals("docx"));}catch(Exception|LinkageError e){return zipped(f,ext.equals("docx"));}
             default: throw new IOException("지원하지 않는 문서 형식입니다.");
         }
     }
@@ -44,6 +44,24 @@ final class OfficeReader {
         if(b.length>=2&&((b[0]==(byte)0xff&&b[1]==(byte)0xfe)||(b[0]==(byte)0xfe&&b[1]==(byte)0xff)))return new String(b,StandardCharsets.UTF_16);
         try{return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(b)).toString().replaceFirst("^\uFEFF","");}
         catch(CharacterCodingException e){return new String(b,Charset.forName("MS949"));}
+    }
+    /** 텍스트 파일의 원래 인코딩: UTF-16LE·UTF-16BE(BOM), UTF-8(BOM 여부), 그 밖에는 MS949 */
+    static String charsetOf(File f)throws IOException{
+        byte[] b;try(InputStream in=new FileInputStream(f)){ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] buf=new byte[8192];for(int n;(n=in.read(buf))!=-1;){out.write(buf,0,n);if(out.size()>LIMIT)break;}b=out.toByteArray();}
+        if(b.length>=2&&b[0]==(byte)0xff&&b[1]==(byte)0xfe)return "UTF-16LE-BOM";
+        if(b.length>=2&&b[0]==(byte)0xfe&&b[1]==(byte)0xff)return "UTF-16BE-BOM";
+        boolean bom=b.length>=3&&b[0]==(byte)0xef&&b[1]==(byte)0xbb&&b[2]==(byte)0xbf;
+        try{StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(b));return bom?"UTF-8-BOM":"UTF-8";}
+        catch(CharacterCodingException e){return "MS949";}
+    }
+    static void writeText(String text,String charset,OutputStream out)throws IOException{
+        switch(charset){
+            case "UTF-16LE-BOM":out.write(new byte[]{(byte)0xff,(byte)0xfe});out.write(text.getBytes(StandardCharsets.UTF_16LE));break;
+            case "UTF-16BE-BOM":out.write(new byte[]{(byte)0xfe,(byte)0xff});out.write(text.getBytes(StandardCharsets.UTF_16BE));break;
+            case "UTF-8-BOM":out.write(new byte[]{(byte)0xef,(byte)0xbb,(byte)0xbf});out.write(text.getBytes(StandardCharsets.UTF_8));break;
+            case "MS949":out.write(text.getBytes(Charset.forName("MS949")));break;
+            default:out.write(text.getBytes(StandardCharsets.UTF_8));
+        }
     }
     static String size(double pt){return pt>=3&&pt<=160?"font-size:calc("+String.format(Locale.US,"%.2f",pt)+"pt * var(--scale));":"";}
     static String color(String s){return s!=null&&s.matches("#?[0-9a-fA-F]{6}")?"color:#"+s.replace("#","")+";":"";}
