@@ -5,7 +5,7 @@ def stableKey = System.getenv('VIEWER_KEYSTORE')
 android {
     namespace 'com.cheonghwan.viewer'
     compileSdk 35
-    defaultConfig { applicationId 'com.cheonghwan.viewer'; minSdk 26; targetSdk 34; versionCode 7; versionName '1.5.0' }
+    defaultConfig { applicationId 'com.cheonghwan.viewer'; minSdk 26; targetSdk 34; versionCode 8; versionName '1.5.1' }
     if (stableKey) {
         signingConfigs { stable { storeFile file(stableKey); storePassword System.getenv('VIEWER_KEYSTORE_PASSWORD'); keyAlias 'viewer'; keyPassword System.getenv('VIEWER_KEYSTORE_PASSWORD') } }
         buildTypes { debug { signingConfig signingConfigs.stable } }

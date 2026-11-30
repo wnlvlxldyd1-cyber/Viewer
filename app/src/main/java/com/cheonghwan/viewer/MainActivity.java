@@ -23,7 +23,7 @@ import java.util.*;
 import java.util.concurrent.*;
 
 public class MainActivity extends Activity {
-    static final String VERSION="1.5.0";
+    static final String VERSION="1.5.1";
     private static final int PICK=101,FOLDER=102,STORAGE=103,SAVE_AS=104;
     private static final int RED=0xffff3b30,SWITCH_ON=0xff34c759;
     private static final Typeface MEDIUM=Typeface.create("sans-serif-medium",Typeface.NORMAL);
@@ -71,12 +71,19 @@ public class MainActivity extends Activity {
     private Drawable borderless(){return new RippleDrawable(ColorStateList.valueOf(cRipple),null,null);}
     private Drawable bounded(){return new RippleDrawable(ColorStateList.valueOf(cRipple),null,new ColorDrawable(Color.WHITE));}
     private Drawable pressable(GradientDrawable shape){Drawable.ConstantState cs=shape.getConstantState();Drawable mask=cs==null?new ColorDrawable(Color.WHITE):cs.newDrawable().mutate();return new RippleDrawable(ColorStateList.valueOf(cRipple),shape,mask);}
-    private ImageButton icon(int res,String desc,int color,Runnable action){ImageButton b=new ImageButton(this);b.setImageResource(res);b.setImageTintList(ColorStateList.valueOf(color));b.setBackground(borderless());b.setScaleType(ImageView.ScaleType.CENTER);b.setContentDescription(desc);b.setOnClickListener(v->action.run());return b;}
+    private ImageButton icon(int res,String desc,int color,Runnable action){ImageButton b=new ImageButton(this);b.setImageResource(res);b.setImageTintList(ColorStateList.valueOf(color));b.setBackground(borderless());b.setScaleType(ImageView.ScaleType.CENTER);b.setContentDescription(desc);b.setTooltipText(desc);b.setOnClickListener(v->action.run());return b;}
     private TextView textButton(String s,int color,Runnable action){TextView t=text(s,16,color,0);t.setGravity(Gravity.CENTER);t.setPadding(dp(10),0,dp(10),0);t.setMinHeight(dp(48));t.setBackground(borderless());t.setOnClickListener(v->action.run());return t;}
     private TextView filledButton(String s,Runnable action){TextView t=text(s,16,0xffffffff,1);t.setGravity(Gravity.CENTER);t.setBackground(pressable(round(cAccent,12)));t.setOnClickListener(v->action.run());return t;}
     private void hairline(LinearLayout parent){View v=new View(this);v.setBackgroundColor(cSeparator);parent.addView(v,lp(-1,Math.max(1,dp(.5f))));}
     private AlertDialog.Builder dialog(){return new AlertDialog.Builder(this,dark?android.R.style.Theme_DeviceDefault_Dialog_Alert:android.R.style.Theme_DeviceDefault_Light_Dialog_Alert);}
-    private void setStatus(String s){if(status==null)return;status.setText(s);if(viewerMode)status.setVisibility(s==null||s.isEmpty()?View.GONE:View.VISIBLE);}
+    private void setStatus(String s){setStatus(s,true);}
+    /** 아래 가운데 알림. stay=false면(쪽 번호) 잠깐 보였다가 사라져 문서를 가리지 않는다 */
+    private void setStatus(String s,boolean stay){
+        if(status==null)return;status.setText(s);if(!viewerMode)return;
+        ui.removeCallbacks(hidePill);status.animate().cancel();boolean show=s!=null&&!s.isEmpty();
+        status.setVisibility(show?View.VISIBLE:View.GONE);status.setAlpha(1f);if(show&&!stay)ui.postDelayed(hidePill,1800);
+    }
+    private final Runnable hidePill=()->{if(status!=null&&viewerMode)status.animate().alpha(0f).setDuration(260).withEndAction(()->{if(status!=null&&status.getAlpha()<.05f)status.setVisibility(View.GONE);}).start();};
     private void hideKeyboard(View v){if(v==null)return;InputMethodManager imm=(InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);if(imm!=null)imm.hideSoftInputFromWindow(v.getWindowToken(),0);}
     private int typeColor(String e){switch(e){case "pdf":return 0xffe5463b;case "doc":case "docx":return 0xff2f6bff;case "hwp":case "hwpx":return 0xff0a84a8;case "md":return 0xff8e5cd9;default:return 0xff8e8e93;}}
     private String shortType(String e){return e==null||e.isEmpty()?"문서":e.toUpperCase(Locale.ROOT);}
@@ -382,7 +389,7 @@ public class MainActivity extends Activity {
         worker.execute(()->{File f=null;PdfRenderer p=null;try{f=File.createTempFile("doc-",".bin",getCacheDir());try(InputStream in=openSource(u);OutputStream out=new FileOutputStream(f)){byte[] buf=new byte[32768];long total=0;for(int k;(k=in.read(buf))!=-1;){total+=k;if(total>150L*1024*1024)throw new IOException("150 MB 이하의 파일만 지원합니다.");out.write(buf,0,k);}}
             String e=detect(f,hinted);if(e.isEmpty())throw new IOException("PDF, DOC, DOCX, HWP, HWPX, MD, TXT를 지원합니다.");String body="";int count=0;if(e.equals("pdf")){ParcelFileDescriptor fd=ParcelFileDescriptor.open(f,ParcelFileDescriptor.MODE_READ_ONLY);try{p=new PdfRenderer(fd);}catch(Exception x){fd.close();throw x;}count=p.getPageCount();if(count==0)throw new IOException("빈 PDF입니다.");}else body=OfficeReader.read(f,e);
             DocumentIndex.store(this,u,f);final File ready=f;final PdfRenderer renderer=p;final String result=body,fmt=e;final int pages=count;
-            runOnUiThread(()->{if(destroyed||g!=generation){if(renderer!=null)renderer.close();ready.delete();return;}current=ready;pdf=renderer;pageCount=pages;html=result;ext=fmt;remember(u,n,fmt,ready.length(),pages);if(keepOn)getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);if(renderer!=null){page=restorePosition?Math.max(0,Math.min(pageCount-1,getPreferences(0).getInt(pageKey(),0))):0;showPdf();}else{officePage=restorePosition?getPreferences(0).getInt(pageKey(),0)+1:1;showOffice();}});
+            runOnUiThread(()->{if(destroyed||g!=generation){if(renderer!=null)renderer.close();ready.delete();return;}current=ready;pdf=renderer;pageCount=pages;html=result;ext=fmt;remember(u,n,fmt,ready.length(),pages);if(keepOn)getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);if(renderer!=null){page=restorePosition?Math.max(0,Math.min(pageCount-1,getPreferences(0).getInt(pageKey(),0))):0;showPdf();if(page>0)toast((page+1)+"쪽부터 이어서 볼게요.");}else{officePage=restorePosition?getPreferences(0).getInt(pageKey(),0)+1:1;showOffice();if(officePage>1)toast(officePage+"쪽부터 이어서 볼게요.");}});
         }catch(Exception|LinkageError x){if(p!=null)try{p.close();}catch(Exception ignored){}if(f!=null)f.delete();runOnUiThread(()->{if(g==generation&&!destroyed){home();dialog().setTitle("문서를 열 수 없어요").setMessage(x.getMessage()==null?x.getClass().getSimpleName():x.getMessage()).setPositiveButton("다른 파일 선택",(d,w)->pick()).setNegativeButton("닫기",null).show();}});}});
     }
     private void remember(Uri u,String n,String e,long size,int pages){org.json.JSONArray a=recents();org.json.JSONArray out=new org.json.JSONArray();try{int known=pages;for(int i=0;i<a.length();i++){org.json.JSONObject o=a.getJSONObject(i);if(known<=0&&u.toString().equals(o.optString("uri")))known=o.optInt("pages",0);}out.put(new org.json.JSONObject().put("uri",u.toString()).put("name",n).put("ext",e).put("time",System.currentTimeMillis()).put("size",size).put("pages",known));for(int i=0;i<a.length()&&out.length()<50;i++){org.json.JSONObject o=a.getJSONObject(i);if(!u.toString().equals(o.getString("uri")))out.put(o);}getPreferences(0).edit().putString("recent",out.toString()).apply();}catch(Exception ignored){}}
@@ -399,19 +406,30 @@ public class MainActivity extends Activity {
         LinearLayout back=row();back.setPadding(dp(4),0,dp(10),0);ImageView chev=new ImageView(this);chev.setImageResource(R.drawable.ic_back);chev.setImageTintList(ColorStateList.valueOf(cAccent));back.addView(chev,sq(24));back.addView(text("문서",17,cAccent,0));
         back.setBackground(borderless());back.setContentDescription("문서 목록으로 돌아가기");back.setOnClickListener(v->home());top.addView(back,new FrameLayout.LayoutParams(-2,-1,Gravity.START|Gravity.CENTER_VERTICAL));
         LinearLayout center=column();center.setGravity(Gravity.CENTER);
-        title=text(n,15,cLabel,2);title.setSingleLine(true);title.setEllipsize(TextUtils.TruncateAt.MIDDLE);title.setGravity(Gravity.CENTER);center.addView(title,lp(-1,-2));
+        title=text(n.replaceFirst("(?i)\\.(pdf|hwpx?|docx?|md|markdown|txt)$",""),15,cLabel,2);title.setSingleLine(true);title.setEllipsize(TextUtils.TruncateAt.MIDDLE);title.setGravity(Gravity.CENTER);center.addView(title,lp(-1,-2));
         subtitle=text("",11,cSecondary,0);subtitle.setSingleLine(true);subtitle.setGravity(Gravity.CENTER);center.addView(subtitle,lp(-1,-2));
         FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams(-1,-1);cp.leftMargin=dp(100);cp.rightMargin=dp(100);top.addView(center,cp);
-        LinearLayout right=row();right.setPadding(0,0,dp(4),0);right.addView(icon(R.drawable.ic_tune,"보기 설정",cAccent,this::settings),sq(48));right.addView(icon(R.drawable.ic_more,"더보기",cAccent,this::viewerMenu),sq(48));
+        LinearLayout right=row();right.setPadding(0,0,dp(4),0);TextView aa=text("Aa",18,cAccent,1);aa.setGravity(Gravity.CENTER);aa.setBackground(borderless());aa.setContentDescription("보기 설정");aa.setTooltipText("보기 설정");aa.setOnClickListener(v->settings());right.addView(aa,sq(48));right.addView(icon(R.drawable.ic_more,"더보기",cAccent,this::viewerMenu),sq(48));
         top.addView(right,new FrameLayout.LayoutParams(-2,-1,Gravity.END|Gravity.CENTER_VERTICAL));
         FrameLayout stage=new FrameLayout(this);root.addView(stage,new LinearLayout.LayoutParams(-1,0,1));
         content=new FrameLayout(this);stage.addView(content,new FrameLayout.LayoutParams(-1,-1));
         status=text("",13,0xffffffff,1);status.setGravity(Gravity.CENTER);status.setPadding(dp(12),0,dp(12),0);status.setBackground(round(0xc01c1c1e,14));status.setVisibility(View.GONE);status.setContentDescription("쪽 번호. 눌러서 쪽 이동");status.setOnClickListener(v->{if(pdf!=null)jump();else if(web!=null&&!editing)officeJump();});
         FrameLayout.LayoutParams pp=new FrameLayout.LayoutParams(-2,dp(28),Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);pp.bottomMargin=dp(14);stage.addView(status,pp);
-        toolbar=column();toolbar.setBackgroundColor(cBar);hairline(toolbar);controls=row();controls.setGravity(Gravity.CENTER);controls.setPadding(dp(6),0,dp(6),0);toolbar.addView(controls,lp(-1,dp(50)));root.addView(toolbar,lp(-1,-2));
+        toolbar=column();toolbar.setBackgroundColor(cBar);hairline(toolbar);controls=row();controls.setGravity(Gravity.CENTER);controls.setPadding(dp(6),0,dp(6),0);toolbar.addView(controls,lp(-1,dp(58)));root.addView(toolbar,lp(-1,-2));
     }
-    private void tool(int res,String desc,Runnable action){controls.addView(icon(res,desc,cAccent,action),new LinearLayout.LayoutParams(0,dp(48),1));}
-    private void glyphTool(String s,float size,String desc,Runnable action){TextView t=text(s,size,cAccent,1);t.setGravity(Gravity.CENTER);t.setContentDescription(desc);t.setBackground(borderless());t.setOnClickListener(v->action.run());controls.addView(t,new LinearLayout.LayoutParams(0,dp(48),1));}
+    /** 아이콘 아래에 짧은 이름을 붙인 도구 버튼 */
+    private void tool(int res,String label,String desc,Runnable action){
+        LinearLayout b=column();b.setGravity(Gravity.CENTER);b.setBackground(borderless());b.setContentDescription(desc);b.setTooltipText(desc);b.setOnClickListener(v->action.run());
+        ImageView i=new ImageView(this);i.setImageResource(res);i.setImageTintList(ColorStateList.valueOf(cAccent));b.addView(i,sq(24));
+        TextView t=text(label,10.5f,cAccent,1);t.setSingleLine(true);LinearLayout.LayoutParams tp=lp(-2,-2);tp.topMargin=dp(2);b.addView(t,tp);
+        controls.addView(b,new LinearLayout.LayoutParams(0,dp(54),1));
+    }
+    private void glyphTool(String s,float size,String label,String desc,Runnable action){
+        LinearLayout b=column();b.setGravity(Gravity.CENTER);b.setBackground(borderless());b.setContentDescription(desc);b.setTooltipText(desc);b.setOnClickListener(v->action.run());
+        TextView g=text(s,size,cAccent,1);g.setGravity(Gravity.CENTER);g.setIncludeFontPadding(false);b.addView(g,lp(-2,dp(24)));
+        TextView t=text(label,10.5f,cAccent,1);LinearLayout.LayoutParams tp=lp(-2,-2);tp.topMargin=dp(2);b.addView(t,tp);
+        controls.addView(b,new LinearLayout.LayoutParams(0,dp(54),1));
+    }
     private void viewerMenu(){
         ArrayList<String> l=new ArrayList<>();ArrayList<Runnable> a=new ArrayList<>();
         l.add("보기 설정");a.add(this::settings);
@@ -430,21 +448,21 @@ public class MainActivity extends Activity {
 
     // ───────────────────────── 한글 · 워드 · 텍스트 ─────────────────────────
     private boolean pagedOffice(){return officePaged&&Arrays.asList("hwp","hwpx","doc","docx").contains(ext);}
-    private void officeStatus(){if(web==null)return;if(subtitle!=null)subtitle.setText(shortType(ext)+(pagedOffice()?" · 쪽 보기":" · 읽기 보기 · 글자 "+textZoom+"%")+(officeCount>0?" · "+officeCount+"쪽":""));if(editing){setStatus("");return;}setStatus(officeCount>0?officePage+" / "+officeCount:pagedOffice()?"쪽 나누는 중…":"");}
+    private void officeStatus(){if(web==null)return;if(subtitle!=null)subtitle.setText(shortType(ext)+(pagedOffice()?" · 쪽 보기":" · 읽기 보기 · 글자 "+textZoom+"%")+(officeCount>0?" · "+officeCount+"쪽":""));if(editing){setStatus("");return;}if(officeCount>0)setStatus(officePage+" / "+officeCount,false);else setStatus(pagedOffice()?"쪽 나누는 중…":"");}
     private void officeControls(){
         if(controls==null)return;controls.removeAllViews();editing=false;
         if(officeGrid){closeBar("모아보기 · 쪽을 누르면 그 쪽으로 가요",this::closeOfficeGrid);return;}
         if(pagedOffice()){
-            tool(R.drawable.ic_pages,"쪽 모아보기",this::openOfficeGrid);
-            tool(officeSingle?R.drawable.ic_mode_scroll:R.drawable.ic_mode_page,officeSingle?"세로 스크롤로 보기":"한 쪽씩 넘겨 보기",this::toggleOfficeSingle);
-            tool(R.drawable.ic_search,"본문 검색",this::search);
-            tool(R.drawable.ic_edit,"글자 고치기",this::startEdit);
-            tool(R.drawable.ic_bookmark,"목차와 책갈피",this::marksSheet);
+            tool(R.drawable.ic_pages,"모아보기","쪽 모아보기",this::openOfficeGrid);
+            modeTool(officeSingle,this::toggleOfficeSingle);
+            tool(R.drawable.ic_search,"검색","본문 검색",this::search);
+            tool(R.drawable.ic_edit,"고치기","글자 고치기",this::startEdit);
+            tool(R.drawable.ic_bookmark,"목차","목차와 책갈피",this::marksSheet);
         }else{
-            tool(R.drawable.ic_search,"본문 검색",this::search);
-            tool(R.drawable.ic_edit,"글자 고치기",this::startEdit);
-            glyphTool("가",13,"글자 작게",()->changeText(-10));glyphTool("가",20,"글자 크게",()->changeText(10));
-            tool(R.drawable.ic_bookmark,"목차",this::marksSheet);
+            tool(R.drawable.ic_search,"검색","본문 검색",this::search);
+            tool(R.drawable.ic_edit,"고치기","글자 고치기",this::startEdit);
+            glyphTool("가",13,"작게","글자 작게",()->changeText(-10));glyphTool("가",19,"크게","글자 크게",()->changeText(10));
+            tool(R.drawable.ic_bookmark,"목차","목차",this::marksSheet);
         }
         officeStatus();
     }
@@ -453,6 +471,8 @@ public class MainActivity extends Activity {
         TextView t=text(hint,13,cSecondary,0);t.setSingleLine(true);t.setEllipsize(TextUtils.TruncateAt.END);t.setPadding(dp(12),0,dp(8),0);controls.addView(t,weight(-2));
         controls.addView(textButton("닫기",cAccent,close));
     }
+    /** 보기 방식 버튼: 지금 방식을 아이콘과 이름으로 보여 주고, 누르면 바꾼다 */
+    private void modeTool(boolean single,Runnable toggle){tool(single?R.drawable.ic_mode_page:R.drawable.ic_mode_scroll,single?"한 쪽씩":"스크롤","보기 방식: "+(single?"한 쪽씩 넘겨 보기":"세로 스크롤")+". 누르면 바뀌어요",toggle);}
     private void toggleOfficeSingle(){officeSingle=!officeSingle;getPreferences(0).edit().putBoolean("officeSingle",officeSingle).apply();if(web!=null)web.evaluateJavascript("viewerMode('"+(officeSingle?"single":"scroll")+"');viewerGo("+(officePage-1)+")",null);officeControls();toast(officeSingle?"한 쪽씩 보기: 옆으로 밀거나 화면 양쪽 끝을 눌러 넘겨요.":"세로 스크롤로 보기");}
     private void openOfficeGrid(){if(web==null||officeCount<=0)return;officeGrid=true;web.evaluateJavascript("viewerMode('grid');viewerGo("+(officePage-1)+")",null);officeControls();}
     private void closeOfficeGrid(){officeGrid=false;if(web!=null)web.evaluateJavascript("viewerMode('"+(officeSingle?"single":"scroll")+"');viewerGo("+(officePage-1)+")",null);officeControls();}
@@ -725,13 +745,12 @@ public class MainActivity extends Activity {
     private void toggleFull(){if(bar==null||toolbar==null)return;full=!full;bar.setVisibility(full?View.GONE:View.VISIBLE);toolbar.setVisibility(full?View.GONE:View.VISIBLE);if(full){getWindow().getDecorView().setSystemUiVisibility(5894);toast("화면 가운데를 한 번 누르면 도구 모음이 다시 보여요.");}else applySystemBars();}
 
     // ───────────────────────── PDF ─────────────────────────
-    private void pdfStatus(){if(pdf==null)return;if(pdfGrid)return;setStatus((page+1)+" / "+pageCount+(Math.abs(zoom-1f)>.01f?" · "+Math.round(zoom*100)+"%":"")+(pdfHits.isEmpty()?"":" · 찾은 쪽 "+(pdfHitIdx+1)+"/"+pdfHits.size()));if(subtitle!=null)subtitle.setText("PDF · "+pageCount+"쪽 · "+(continuous?"스크롤":"한 쪽씩"));}
+    private void pdfStatus(){if(pdf==null)return;if(pdfGrid)return;setStatus((page+1)+" / "+pageCount+(Math.abs(zoom-1f)>.01f?" · "+Math.round(zoom*100)+"%":"")+(pdfHits.isEmpty()?"":" · 찾은 쪽 "+(pdfHitIdx+1)+"/"+pdfHits.size()),!pdfHits.isEmpty());if(subtitle!=null)subtitle.setText("PDF · "+pageCount+"쪽 · "+(continuous?"스크롤":"한 쪽씩"));}
     private void showPdf(){if(pdf==null||controls==null)return;pdfEpoch++;busy=false;content.removeAllViews();controls.removeAllViews();pdfList=null;if(image!=null){image.setImageDrawable(null);image=null;}if(bitmap!=null){bitmap.recycle();bitmap=null;}
         if(pdfGrid){closeBar("모아보기 · 쪽을 누르면 그 쪽으로 가요",()->{pdfGrid=false;showPdf();});content.post(this::pdfGridView);return;}
         if(!pdfQuery.isEmpty()){pdfSearchBar(pdfQuery);}
-        else{tool(R.drawable.ic_pages,"쪽 모아보기",()->{pdfGrid=true;showPdf();});tool(R.drawable.ic_back,"이전 쪽",()->move(-1));
-        tool(R.drawable.ic_search,"본문 검색",this::pdfSearch);
-        tool(R.drawable.ic_chevron_right,"다음 쪽",()->move(1));tool(R.drawable.ic_bookmark,"책갈피",this::marksSheet);}
+        else{tool(R.drawable.ic_pages,"모아보기","쪽 모아보기",()->{pdfGrid=true;showPdf();});modeTool(!continuous,this::togglePdfMode);
+        tool(R.drawable.ic_search,"검색","본문 검색",this::pdfSearch);tool(R.drawable.ic_goto,"쪽 이동","쪽 번호로 이동",this::jump);tool(R.drawable.ic_bookmark,"책갈피","책갈피",this::marksSheet);}
         final int wanted=page;final int ep=pdfEpoch;content.post(()->{if(ep!=pdfEpoch||pdf==null)return;if(continuous){pdfList=new ListView(this);pdfList.setDivider(null);pdfList.setDividerHeight(dp(8));pdfList.setSelector(new ColorDrawable(Color.TRANSPARENT));pdfList.setBackgroundColor(deskColor());pdfList.setAdapter(new PdfAdapter(ep));content.addView(pdfList,new FrameLayout.LayoutParams(-1,-1));int off=restorePosition&&currentUri!=null&&wanted==getPreferences(0).getInt(pageKey(),-1)?getPreferences(0).getInt("off:"+currentUri,0):0;pdfList.setSelectionFromTop(wanted,Math.min(0,off));pdfList.setOnScrollListener(new AbsListView.OnScrollListener(){public void onScrollStateChanged(AbsListView v,int state){if(state==SCROLL_STATE_IDLE)savePage();}public void onScroll(AbsListView v,int first,int visible,int total){if(ep==pdfEpoch&&visible>0){page=first;pdfStatus();}}});}else{vertical=new ScrollView(this);vertical.setFillViewport(true);horizontal=new HorizontalScrollView(this);horizontal.setFillViewport(true);image=new ImageView(this);image.setScaleType(ImageView.ScaleType.FIT_CENTER);horizontal.addView(image,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));vertical.addView(horizontal,new ScrollView.LayoutParams(-1,-2));content.addView(vertical,new FrameLayout.LayoutParams(-1,-1));attachPdfGesture(image,true);render();}pdfStatus();});
     }
     private void move(int d){int n=Math.max(0,Math.min(pageCount-1,page+d));if(n==page)return;goPage(n);}
@@ -754,7 +773,7 @@ public class MainActivity extends Activity {
     private Bitmap makePage(PdfRenderer renderer,int p,int width,int height,float scale,boolean fit)throws Exception{
         try(PdfRenderer.Page pp=renderer.openPage(p)){double target=width;if(fit&&height>0)target=Math.min(target,(double)height*pp.getWidth()/pp.getHeight());int w=Math.max(1,Math.min(2400,(int)Math.round(target*scale)));int h=Math.max(1,Math.round((float)w*pp.getHeight()/pp.getWidth()));if((long)w*h>5000000){double f=Math.sqrt(5000000d/((long)w*h));w=Math.max(1,(int)(w*f));h=Math.max(1,(int)(h*f));}Bitmap made=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);try{made.eraseColor(Color.WHITE);pp.render(made,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);String q=pdfQuery;if(!q.isEmpty()&&Build.VERSION.SDK_INT>=35)try{PdfText.paint(pp,q,made);}catch(Throwable ignored){}return made;}catch(Exception|OutOfMemoryError x){made.recycle();throw x;}}
     }
-    private void render(){if(pdf==null||busy||image==null)return;busy=true;final PdfRenderer renderer=pdf;final int ep=pdfEpoch,p=page,w=Math.max(100,content.getWidth()),h=content.getHeight();final float z=zoom;final boolean fit=fitPage;worker.execute(()->{try{if(ep!=pdfEpoch)return;Bitmap result=makePage(renderer,p,w,h,z,fit);runOnUiThread(()->{if(ep!=pdfEpoch||destroyed||image==null){result.recycle();return;}busy=false;Bitmap old=bitmap;bitmap=result;tint(image);image.setImageBitmap(result);image.setLayoutParams(new FrameLayout.LayoutParams(result.getWidth(),result.getHeight(),Gravity.CENTER));if(old!=null)old.recycle();vertical.scrollTo(0,0);horizontal.scrollTo(0,0);pdfStatus();});}catch(Exception|OutOfMemoryError ex){runOnUiThread(()->{if(ep==pdfEpoch){busy=false;setStatus("쪽을 표시할 수 없어요");}});}});}
+    private void render(){if(pdf==null||busy||image==null)return;busy=true;final PdfRenderer renderer=pdf;final int ep=pdfEpoch,p=page,w=Math.max(100,content.getWidth()),h=content.getHeight();final float z=zoom;final boolean fit=fitPage||!continuous;worker.execute(()->{try{if(ep!=pdfEpoch)return;Bitmap result=makePage(renderer,p,w,h,z,fit);runOnUiThread(()->{if(ep!=pdfEpoch||destroyed||image==null){result.recycle();return;}busy=false;Bitmap old=bitmap;bitmap=result;tint(image);image.setImageBitmap(result);image.setLayoutParams(new FrameLayout.LayoutParams(result.getWidth(),result.getHeight(),Gravity.CENTER));if(old!=null)old.recycle();vertical.scrollTo(0,0);horizontal.scrollTo(0,0);pdfStatus();});}catch(Exception|OutOfMemoryError ex){runOnUiThread(()->{if(ep==pdfEpoch){busy=false;setStatus("쪽을 표시할 수 없어요");}});}});}
     private final class PdfRow extends LinearLayout{
         final ImageView pic;final TextView caption;final HorizontalScrollView scroll;volatile int token;
         PdfRow(){super(MainActivity.this);setOrientation(VERTICAL);setPadding(dp(6),dp(4),dp(6),dp(2));scroll=new HorizontalScrollView(MainActivity.this);scroll.setFillViewport(true);pic=new ImageView(MainActivity.this);pic.setScaleType(ImageView.ScaleType.FIT_CENTER);pic.setElevation(dp(1));scroll.addView(pic,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));addView(scroll,new LinearLayout.LayoutParams(-1,-2));caption=label("",12,nightPdf||dark?0xff98989f:0xff6c6c70);caption.setGravity(Gravity.CENTER);addView(caption,new LinearLayout.LayoutParams(-1,dp(24)));attachPdfGesture(pic,false);}
