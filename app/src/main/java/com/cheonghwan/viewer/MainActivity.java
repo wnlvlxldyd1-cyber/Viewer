@@ -23,7 +23,7 @@ import java.util.*;
 import java.util.concurrent.*;
 
 public class MainActivity extends Activity {
-    static final String VERSION="1.6.0";
+    static final String VERSION="2.0.1";
     private static final int PICK=101,FOLDER=102,STORAGE=103,SAVE_AS=104;
     private static final int RED=0xffff3b30,SWITCH_ON=0xff34c759;
     private static final Typeface MEDIUM=Typeface.create("sans-serif-medium",Typeface.NORMAL);
@@ -118,7 +118,7 @@ public class MainActivity extends Activity {
     private LinearLayout card(LinearLayout parent,String caption){
         if(caption!=null){TextView t=text(caption,13,cSecondary,0);t.setPadding(dp(32),dp(14),dp(20),dp(6));parent.addView(t,lp(-1,-2));}
         else parent.addView(new View(this),lp(-1,dp(6)));
-        LinearLayout c=column();c.setBackground(round(cSheetCard,12));c.setClipToOutline(true);LinearLayout.LayoutParams p=lp(-1,-2);p.leftMargin=dp(16);p.rightMargin=dp(16);parent.addView(c,p);return c;
+        LinearLayout c=column();c.setBackground(round(cSheetCard,20));c.setClipToOutline(true);LinearLayout.LayoutParams p=lp(-1,-2);p.leftMargin=dp(16);p.rightMargin=dp(16);parent.addView(c,p);return c;
     }
     private void addRow(LinearLayout card,View v){if(card.getChildCount()>0){View s=new View(this);s.setBackgroundColor(cSeparator);LinearLayout.LayoutParams p=lp(-1,Math.max(1,dp(.5f)));p.leftMargin=dp(16);card.addView(s,p);}card.addView(v,lp(-1,-2));}
     private void actionRow(LinearLayout card,String label,int color,Runnable action){TextView t=text(label,17,color,0);t.setGravity(Gravity.CENTER_VERTICAL);t.setPadding(dp(16),0,dp(16),0);t.setMinHeight(dp(50));t.setBackground(bounded());t.setOnClickListener(v->action.run());addRow(card,t);}
@@ -163,7 +163,10 @@ public class MainActivity extends Activity {
 
         LinearLayout head=column();head.setPadding(dp(16),dp(4),dp(6),dp(10));root.addView(head,lp(-1,-2));
         LinearLayout top=row();head.addView(top,lp(-1,dp(54)));
-        top.addView(text(tr("문서"),32,cLabel,2),weight(-2));
+        // 2.0.1: 다른 청환 앱과 같은 윗줄 (작은 앱 아이콘 + 앱 이름 + 버튼)
+        ImageView logo=new ImageView(this);logo.setImageDrawable(getApplicationInfo().loadIcon(getPackageManager()));logo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout.LayoutParams logoLp=lp(dp(30),dp(30));logoLp.rightMargin=dp(10);top.addView(logo,logoLp);
+        TextView brand=text(tr("청환 문서 뷰어"),20,cLabel,2);brand.setSingleLine(true);brand.setEllipsize(android.text.TextUtils.TruncateAt.END);if(Build.VERSION.SDK_INT>=28)brand.setAccessibilityHeading(true);top.addView(brand,weight(-2));
         top.addView(icon(R.drawable.ic_folder,tr("폴더 선택"),cAccent,this::chooseFolder),sq(48));
         top.addView(icon(R.drawable.ic_more,tr("더보기"),cAccent,this::homeMenu),sq(48));
         top.addView(icon(R.drawable.ic_plus,tr("파일 열기"),cAccent,this::pick),sq(48));
@@ -277,7 +280,7 @@ public class MainActivity extends Activity {
             public View getView(int p,View recycled,ViewGroup parent){FolderRow r=recycled instanceof FolderRow?(FolderRow)recycled:new FolderRow();r.bind(fs.get(p),p==0,p==fs.size()-1);return r;}
         });
         if(sortButton!=null){sortButton.setText(sortLabels()[Math.max(0,Math.min(homeSort,3))]+(descending()?" ↓":" ↑"));}
-        setStatus((fs.isEmpty()?tr("찾은 문서가 없어요"):trf("%s개 폴더",fs.size())+" · "+trf("%s개 문서",items.size()))+"\n"+trf("청환 문서 뷰어 v%s · 광고 없음",VERSION));
+        setStatus((fs.isEmpty()?tr("찾은 문서가 없어요"):trf("%s개 폴더",fs.size())+" · "+trf("%s개 문서",items.size()))+"\n"+trf("청환 문서 뷰어 %s · made by 청환",VERSION));
     }
     private final class FolderRow extends FrameLayout{
         final LinearLayout cell;final TextView nameView,sub,count;final View sep;
@@ -364,7 +367,7 @@ public class MainActivity extends Activity {
         else if(homeTab==1)msg=tr("아직 열어본 문서가 없어요");
         else msg=tr("문서를 길게 누르면 즐겨찾기에 추가할 수 있어요");
         if(scanning&&homeTab==0)msg=msg.isEmpty()?tr("문서를 찾는 중…"):msg+tr(" · 문서를 찾는 중…");
-        setStatus(msg+"\n"+trf("청환 문서 뷰어 v%s · 광고 없음",VERSION));
+        setStatus(msg+"\n"+trf("청환 문서 뷰어 %s · made by 청환",VERSION));
     }
     /** 검색어와 맞는 부분을 강조 */
     private CharSequence highlight(String s){

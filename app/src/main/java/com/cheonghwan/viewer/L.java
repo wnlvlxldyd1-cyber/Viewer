@@ -70,7 +70,7 @@ final class L {
         m.put("찾은 문서가 없어요","No documents found");
         m.put("%s개 폴더","%s folders");
         m.put("%s개 문서","%s documents");
-        m.put("청환 문서 뷰어 v%s · 광고 없음","Cheonghwan Viewer v%s · No ads");
+        m.put("청환 문서 뷰어 %s · made by 청환","Cheonghwan Viewer %s · made by 청환");
         m.put("알 수 없는 위치","Unknown location");
         m.put("수정일 순","Date modified");
         m.put("열어본 순","Last opened");
