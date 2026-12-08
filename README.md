@@ -1,4 +1,4 @@
-# 청환 문서 뷰어 v1.2.0
+# 청환 문서 뷰어 v1.2.1
 
 Offline, no advertising/account/Internet permission. Android 8+.
 - Home: all readable shared-storage documents after optional all-files access; alternatively select a folder via Android SAF. Search, format filters, modified/opened/name/type/size sorting. App-private folders, hidden folders and Android storage are excluded. Scan limited to 100,000 entries.
@@ -7,3 +7,5 @@ Offline, no advertising/account/Internet permission. Android 8+.
 - PDF export: Android print UI → Save as PDF, uses current HTML, fonts and layout; A4 and no margins requested. Print service may repaginate or add margins. No source mutation. PDF reading features from v1.1.0 retained.
 - MD and TXT supported. No external HTML, URLs or network requests. Generated WebView pagination script has no native bridge.
 - Debug APK via GitHub Actions. Device behavior not yet tested. Debug signing may differ across builds; uninstall previous version if Android rejects update.
+
+- v1.2.1: local persistent document metadata cache, first scan or explicit refresh only (permission/folder changes reindex); cached results remain visible during refresh. Refresh after adding or removing documents. Password-protected PDFs open with the correct password, without saving passwords; original files are unchanged. Right-edge draggable position rail in PDF and office views; PDF page geometry retains the original aspect ratio with bounded bitmap memory. Portrait/landscape view setting. Device behavior still needs verification.

@@ -31,6 +31,29 @@ final class DocumentIndex {
     }
     static void prune(Context c){File[] a=new File(c.getFilesDir(),"recent-documents").listFiles();if(a==null)return;Arrays.sort(a,Comparator.comparingLong(File::lastModified));long sum=0;for(File f:a)sum+=f.length();for(File f:a){if(sum<=BACKUP_BUDGET)break;long n=f.length();if(f.delete())sum-=n;}}
     static void clear(Context c){File[] a=new File(c.getFilesDir(),"recent-documents").listFiles();if(a!=null)for(File f:a)f.delete();}
+    // Metadata only: never store document contents or passwords in the index.
+    static final class Snapshot {
+        final List<Item> items; final long time;
+        Snapshot(List<Item> i,long t){items=i;time=t;}
+    }
+    static android.util.AtomicFile indexFile(Context c){return new android.util.AtomicFile(new File(c.getFilesDir(),"document-index-v1.json"));}
+    static Snapshot loadIndex(Context c,String scope){
+        try(InputStream in=indexFile(c).openRead();ByteArrayOutputStream out=new ByteArrayOutputStream()){
+            byte[] buf=new byte[32768];for(int n;(n=in.read(buf))!=-1;){out.write(buf,0,n);if(out.size()>64*1024*1024)return null;}
+            org.json.JSONObject root=new org.json.JSONObject(out.toString("UTF-8"));
+            if(!scope.equals(root.optString("scope")))return null;
+            org.json.JSONArray a=root.getJSONArray("items");ArrayList<Item> list=new ArrayList<>();
+            for(int i=0;i<a.length();i++){org.json.JSONArray row=a.getJSONArray(i);list.add(new Item(Uri.parse(row.getString(0)),row.getString(1),row.getString(2),row.getString(3),row.getLong(4),row.getLong(5)));}
+            return new Snapshot(list,root.getLong("time"));
+        }catch(Exception e){return null;}
+    }
+    static void saveIndex(Context c,String scope,Snapshot snapshot){
+        android.util.AtomicFile file=indexFile(c);FileOutputStream stream=null;
+        try{org.json.JSONArray a=new org.json.JSONArray();for(Item item:snapshot.items)a.put(new org.json.JSONArray().put(item.uri.toString()).put(item.name).put(item.ext).put(item.where).put(item.time).put(item.bytes));
+            byte[] bytes=new org.json.JSONObject().put("scope",scope).put("time",snapshot.time).put("items",a).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            stream=file.startWrite();stream.write(bytes);file.finishWrite(stream);
+        }catch(Exception e){if(stream!=null)file.failWrite(stream);}
+    }
     static List<Item> scan(Context c,Uri folder,boolean granted){
         ArrayList<Item> out=new ArrayList<>();HashSet<String> seen=new HashSet<>();int[] count={0};
         if(granted){LinkedHashSet<File> roots=new LinkedHashSet<>();roots.add(Environment.getExternalStorageDirectory());for(File f:c.getExternalFilesDirs(null)){if(f!=null){String path=f.getAbsolutePath();int p=path.indexOf("/Android/data/");if(p>0)roots.add(new File(path.substring(0,p)));}}for(File r:roots)walk(r,out,seen,count);}
