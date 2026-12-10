@@ -1,4 +1,4 @@
-# 청환 문서 뷰어 v1.2.1
+# 청환 문서 뷰어 v1.2.2
 
 Offline, no advertising/account/Internet permission. Android 8+.
 - Home: all readable shared-storage documents after optional all-files access; alternatively select a folder via Android SAF. Search, format filters, modified/opened/name/type/size sorting. App-private folders, hidden folders and Android storage are excluded. Scan limited to 100,000 entries.
@@ -9,3 +9,5 @@ Offline, no advertising/account/Internet permission. Android 8+.
 - Debug APK via GitHub Actions. Device behavior not yet tested. Debug signing may differ across builds; uninstall previous version if Android rejects update.
 
 - v1.2.1: local persistent document metadata cache, first scan or explicit refresh only (permission/folder changes reindex); cached results remain visible during refresh. Refresh after adding or removing documents. Password-protected PDFs open with the correct password, without saving passwords; original files are unchanged. Right-edge draggable position rail in PDF and office views; PDF page geometry retains the original aspect ratio with bounded bitmap memory. Portrait/landscape view setting. Device behavior still needs verification.
+
+- v1.2.2: HWP 쪽 나눔 수정 — 표의 한 줄이 한 쪽보다 길 때 줄을 쪽 경계에서 이어 나누고(칸 글을 나눠 다음 쪽으로), 글은 쪽의 남은 자리를 채운 뒤에만 다음 쪽으로 넘어간다. 쪽마다 거의 비어 있는 결과가 나오면 앱이 자동으로 읽기 보기로 되돌린다(한 줄에 한 쪽 오류 방지). HWP 문단 대부분에 쪽 나눔 표시가 붙은 문서(배포용 등에서 잘못 읽히는 경우)는 그 표시를 따르지 않고, 연속된 쪽 구분·문서 앞뒤 쪽 구분은 정리한다. 숫자 폭이 비정상적으로 좁은 표 칸은 최소 폭을 준다. 도구 모음에 `공유` 추가: `다른 앱으로 열기`(삼성노트 등)와 `카톡 등으로 공유`를 FileProvider로 실행하고, 문서 목록 길게 누르기에도 같은 항목 추가. 상태 표시는 `HWP · A4 페이지 · 3 / 12쪽 · 100%`처럼 현재 보기를 적고, 전환 버튼은 `→ 한 쪽씩` / `→ 스크롤`, `→ 읽기 보기` / `→ 페이지 보기`처럼 누르면 바뀔 모드를 적는다.

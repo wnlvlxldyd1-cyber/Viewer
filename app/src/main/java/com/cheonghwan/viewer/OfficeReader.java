@@ -18,21 +18,23 @@ import java.util.zip.*;
 
 final class OfficeReader {
     static final int LIMIT=24*1024*1024;
-    static final String BREAK="<div class='pagebreak'></div>";
+    static final String BREAK=PageBreaks.BREAK;
     static String read(File f,String ext)throws Exception{
+        String body;
         switch(ext){
-            case "txt": return plain(decode(f));
+            case "txt": body=plain(decode(f)); break;
             case "md": case "markdown":
                 String src=decode(f);
                 List<org.commonmark.Extension> extensions=Collections.singletonList(TablesExtension.create());
                 String rendered=HtmlRenderer.builder().extensions(extensions).escapeHtml(true).sanitizeUrls(true).build().render(Parser.builder().extensions(extensions).build().parse(src));
                 if(rendered.length()>LIMIT)throw new IOException("본문이 너무 큽니다.");
-                return rendered;
-            case "doc": try(InputStream in=new FileInputStream(f); HWPFDocument doc=new HWPFDocument(in)){return wordBinary(doc);}
-            case "hwp": return hwpBinary(f);
-            case "docx": case "hwpx": return zipped(f,ext.equals("docx"));
+                body=rendered; break;
+            case "doc": try(InputStream in=new FileInputStream(f); HWPFDocument doc=new HWPFDocument(in)){body=wordBinary(doc);} break;
+            case "hwp": body=hwpBinary(f); break;
+            case "docx": case "hwpx": body=zipped(f,ext.equals("docx")); break;
             default: throw new IOException("지원하지 않는 문서 형식입니다.");
         }
+        return PageBreaks.tidy(body);
     }
     static String escape(String s){return s.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;").replace("'","&#39;");}
     static String plain(String s){return "<div class='plain'>"+escape(s==null?"":s).replace("\f",BREAK)+"</div>";}
@@ -74,15 +76,20 @@ final class OfficeReader {
     static boolean yes(Object o){return Boolean.TRUE.equals(o);}
     static String hwpBinary(File f)throws Exception{
         Object h=HWPReader.fromFile(f.getAbsolutePath());List<?> sections=list(call(call(h,"getBodyText"),"getSectionList"));List<?> styles=list(call(call(h,"getDocInfo"),"getCharShapeList"));StringBuilder b=new StringBuilder();
-        for(Object sec:sections){if(b.length()>0&&!b.toString().endsWith(BREAK))b.append(BREAK);for(Object p:list(call(sec,"getParagraphs")))b.append(hwpParagraph(p,styles,0));if(b.length()>LIMIT)throw new IOException("본문이 너무 큽니다.");}
+        int total=0,flagged=0;for(Object sec:sections)for(Object p:list(call(sec,"getParagraphs"))){total++;if(pageBreak(p))flagged++;}
+        // 문단 대부분에 쪽 나눔 표시가 붙어 있으면(배포용 문서 등에서 잘못 읽히는 경우) 그 표시를 따르지 않는다. 한 줄에 한 쪽이 되는 원인이다.
+        boolean honor=!(total>4&&flagged>=8&&flagged*2>=total);
+        for(Object sec:sections){if(b.length()>0&&!b.toString().endsWith(BREAK))b.append(BREAK);for(Object p:list(call(sec,"getParagraphs")))b.append(hwpParagraph(p,styles,0,honor));if(b.length()>LIMIT)throw new IOException("본문이 너무 큽니다.");}
         if(b.length()==0||b.toString().replaceAll("<[^>]+>","").trim().isEmpty())return plain(TextExtractor.extract(HWPReader.fromFile(f.getAbsolutePath()),TextExtractMethod.InsertControlTextBetweenParagraphText));
         return b.toString();
     }
-    static String hwpParagraph(Object p,List<?> styles,int depth){
-        if(depth>12)return "";StringBuilder b=new StringBuilder();Object div=call(call(p,"getHeader"),"getDivideSort");if(depth==0&&(yes(call(div,"isDividePage"))||yes(call(div,"isDivideSection"))))b.append(BREAK);
+    static boolean pageBreak(Object p){Object div=call(call(p,"getHeader"),"getDivideSort");return yes(call(div,"isDividePage"))||yes(call(div,"isDivideSection"));}
+    static String hwpParagraph(Object p,List<?> styles,int depth){return hwpParagraph(p,styles,depth,true);}
+    static String hwpParagraph(Object p,List<?> styles,int depth,boolean breaks){
+        if(depth>12)return "";StringBuilder b=new StringBuilder();if(depth==0&&breaks&&pageBreak(p))b.append(BREAK);
         b.append("<div class='p'>");List<?> chars=list(call(call(p,"getText"),"getCharList"));List<?> shapes=list(call(call(p,"getCharShape"),"getPositonShapeIdPairList"));List<?> ctrls=list(call(p,"getControlList"));int offset=0,si=0,ci=0,active=-1;StringBuilder run=new StringBuilder();
         for(Object ch:chars){while(si<shapes.size()&&integer(call(shapes.get(si),"getPosition"),Integer.MAX_VALUE)<=offset){int next=integer(call(shapes.get(si++),"getShapeId"),-1);if(next!=active){b.append(hwpRun(run,styles,active));active=next;}}int code=integer(call(ch,"getCode"),0);Object type=call(ch,"getType");String typ=String.valueOf(type);
-            if(typ.equals("Normal")&&code>31)run.append((char)code);else if(code==9)run.append('\t');else if(code==10)run.append('\n');else if(typ.equals("ControlExtend")&&ci<ctrls.size()){b.append(hwpRun(run,styles,active));Object c=ctrls.get(ci++);List<?> rows=list(call(c,"getRowList"));if(!rows.isEmpty()){b.append("<table>");for(Object row:rows){b.append("<tr>");for(Object cell:list(call(row,"getCellList"))){Object header=call(cell,"getListHeader");int cs=Math.max(1,Math.min(100,integer(call(header,"getColSpan"),1))),rs=Math.max(1,Math.min(100,integer(call(header,"getRowSpan"),1)));double cw=integer(call(header,"getWidth"),0)/100.0; b.append("<td colspan='"+cs+"' rowspan='"+rs+"' style='"+(cw>0&&cw<2000?"width:"+cw+"pt;":"")+"'>");Object paragraphs=call(cell,"getParagraphList");for(Object cp:list(call(paragraphs,"getParagraphs")))b.append(hwpParagraph(cp,styles,depth+1));b.append("</td>");}b.append("</tr>");}b.append("</table>");}}
+            if(typ.equals("Normal")&&code>31)run.append((char)code);else if(code==9)run.append('\t');else if(code==10)run.append('\n');else if(typ.equals("ControlExtend")&&ci<ctrls.size()){b.append(hwpRun(run,styles,active));Object c=ctrls.get(ci++);List<?> rows=list(call(c,"getRowList"));if(!rows.isEmpty()){b.append("<table>");for(Object row:rows){b.append("<tr>");for(Object cell:list(call(row,"getCellList"))){Object header=call(cell,"getListHeader");int cs=Math.max(1,Math.min(100,integer(call(header,"getColSpan"),1))),rs=Math.max(1,Math.min(100,integer(call(header,"getRowSpan"),1)));double cw=integer(call(header,"getWidth"),0)/100.0; b.append("<td colspan='"+cs+"' rowspan='"+rs+"' style='"+(cw>=20&&cw<2000?"width:"+cw+"pt;":"")+"'>");Object paragraphs=call(cell,"getParagraphList");for(Object cp:list(call(paragraphs,"getParagraphs")))b.append(hwpParagraph(cp,styles,depth+1,breaks));b.append("</td>");}b.append("</tr>");}b.append("</table>");}}
             offset+=Math.max(1,integer(call(ch,"getCharSize"),1));}
         b.append(hwpRun(run,styles,active));if(chars.isEmpty()){Object t=call(p,"getNormalString");if(t instanceof String)b.append(escape((String)t));}return b.append("</div>").toString();
     }
@@ -115,7 +122,7 @@ final class OfficeReader {
         else if(k.equals("r")||k.equals("run")){if(word){N pr=n.child("rPr");N st=styles.get(pr.child("rStyle").attr("val"));css=(st==null?"":wordStyle(st.child("rPr")))+wordStyle(pr);}else{N st=styles.get(n.attr("charPrIDRef"));if(st!=null)css=size(number(st.attr("height"),0)/100)+color(st.attr("textColor"))+(!st.child("bold").name.isEmpty()?"font-weight:bold;":"")+(!st.child("italic").name.isEmpty()?"font-style:italic;":"");}b.append("<span style='"+css+"'>");}
         else if(k.equals("tbl"))b.append("<table>");
         else if(k.equals("tr"))b.append("<tr>");
-        else if(k.equals("tc")){N c=n.child("cellSpan");int cs=(int)Math.max(1,Math.min(100,number(word?n.child("tcPr").child("gridSpan").attr("val"):c.attr("colSpan"),1)));int rs=(int)Math.max(1,Math.min(100,number(c.attr("rowSpan"),1)));double cw=word?number(n.child("tcPr").child("tcW").attr("w"),0)/20:number(n.child("cellSz").attr("width"),0)/100; b.append("<td colspan='"+cs+"' rowspan='"+rs+"' style='"+(cw>0&&cw<2000?"width:"+cw+"pt;":"")+"'>");}
+        else if(k.equals("tc")){N c=n.child("cellSpan");int cs=(int)Math.max(1,Math.min(100,number(word?n.child("tcPr").child("gridSpan").attr("val"):c.attr("colSpan"),1)));int rs=(int)Math.max(1,Math.min(100,number(c.attr("rowSpan"),1)));double cw=word?number(n.child("tcPr").child("tcW").attr("w"),0)/20:number(n.child("cellSz").attr("width"),0)/100; b.append("<td colspan='"+cs+"' rowspan='"+rs+"' style='"+(cw>=20&&cw<2000?"width:"+cw+"pt;":"")+"'>");}
         else if(k.equals("t"))b.append(escape(n.text.toString()));
         else if(k.equals("tab"))return "&emsp;";
         else if(k.equals("lastRenderedPageBreak")||k.equals("pageBreak")||(k.equals("br")&&n.attr("type").equals("page")))return inTable?"<br>":BREAK;
