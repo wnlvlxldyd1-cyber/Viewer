@@ -58,6 +58,9 @@ final class HwpView {
     private final Map<Integer,String> charCss=new HashMap<>(),paraCss=new HashMap<>();
     private long imageBytes=0,contentWidth=0,leftEdge=0;private boolean pageNumbers=false;private int depth=0,outlineId=1;
     private final Map<Integer,int[]> counters=new HashMap<>();private int headings=0,paragraphs=0,linedParagraphs=0,lastY=-1;private boolean multiColumn=false,margins=false;
+    private static final String AUTO_BREAK="<!--viewer-auto-pagebreak-->",LINE_BREAK="<span class='pagebreak lb'></span>";
+    private int bodyLines=0,autoParaBreaks=0,autoLineBreaks=0;
+    private final ArrayDeque<Boolean> recentBreaks=new ArrayDeque<>();private int recentCount=0;private boolean denseBreaks=false,pendingAutoBreak=false;
 
     private HwpView(HWPFile h){this.h=h;info=h.getDocInfo();editable=!h.getFileHeader().isDistribution();}
 
@@ -99,7 +102,18 @@ final class HwpView {
         b.append("></div>");
         if(!header.isEmpty())b.append("<template id='doc-header'>").append(header).append("</template>");
         if(!footer.isEmpty())b.append("<template id='doc-footer'>").append(footer).append("</template>");
-        return b.append(body).toString();
+        return b.append(tidyBreaks(body.toString())).toString();
+    }
+
+    // 뒷부분에 집중된 오류도 검출한다(최근 12줄 중 5개 이상).
+    private void recordBodyLine(){bodyLines++;recentBreaks.addLast(pendingAutoBreak);if(pendingAutoBreak)recentCount++;pendingAutoBreak=false;if(recentBreaks.size()>12&&recentBreaks.removeFirst())recentCount--;if(recentBreaks.size()==12&&recentCount>=5)denseBreaks=true;}
+    // 명시적 쪽 나눔은 보존하고, 줄 배치에서 유추한 표시만 과다하면 버린다.
+    private String tidyBreaks(String body){
+        boolean excessive=autoLineBreaks>=4&&(long)autoLineBreaks*3>bodyLines;
+        boolean excessiveAll=denseBreaks||((long)autoParaBreaks+autoLineBreaks>=4&&((long)autoParaBreaks+autoLineBreaks)*3>bodyLines);
+        if(excessive||excessiveAll)body=body.replace(LINE_BREAK,"");
+        body=body.replace(AUTO_BREAK,excessiveAll?"":OfficeReader.BREAK);
+        return PageBreaks.tidy(body);
     }
 
     private static String px(double hwpunit){return String.format(Locale.US,"%.1f",hwpunit/75.0);}
@@ -274,7 +288,7 @@ final class HwpView {
             if(body){paragraphs++;if(lined)linedParagraphs++;
                 // 한글은 쪽의 첫 줄 표시를 거의 쓰지 않는다. 세로 위치가 되돌아가면 새 쪽이다(다단 구역 제외)
                 for(Line l:lines){if(!multiColumn&&lastY>=0&&l.y<lastY-50)l.pageStart=true;lastY=l.y;}}
-            if(lined&&body&&!first&&!broke&&lines.get(0).pageStart)b.append(OfficeReader.BREAK);
+            if(lined&&body&&!first&&!broke&&lines.get(0).pageStart){b.append(AUTO_BREAK);autoParaBreaks++;pendingAutoBreak=true;}
             List<CharPositionShapeIdPair> shapes=p.getCharShape()==null?Collections.emptyList():p.getCharShape().getPositonShapeIdPairList();
             int firstShape=shapes.isEmpty()?-1:(int)shapes.get(0).getShapeId();
             boolean canEdit=key!=null&&editableParagraph(p);
@@ -288,9 +302,9 @@ final class HwpView {
             int offset=0,si=0,ci=0,active=firstShape;StringBuilder run=new StringBuilder();
             for(HWPChar ch:chars){
                 if(lined&&li+1<lines.size()&&lines.get(li+1).start<=offset){
-                    flush(out,run,active);closeLine(b,out,lines.get(li),li==0,false,objectInLine);objectInLine=false;li++;
+                    flush(out,run,active);closeLine(b,out,lines.get(li),li==0,false,objectInLine);if(body)recordBodyLine();objectInLine=false;li++;
                     while(li+1<lines.size()&&lines.get(li+1).start<=offset)li++;
-                    if(body&&lines.get(li).pageStart)b.append("<span class='pagebreak lb'></span>");
+                    if(body&&lines.get(li).pageStart){b.append(LINE_BREAK);autoLineBreaks++;pendingAutoBreak=true;}
                 }
                 while(si<shapes.size()&&shapes.get(si).getPosition()<=offset){int next=(int)shapes.get(si++).getShapeId();if(next!=active){flush(out,run,active);active=next;}}
                 int code=ch.getCode();HWPCharType t=ch.getType();
@@ -304,7 +318,7 @@ final class HwpView {
                 offset+=Math.max(1,ch.getCharSize());
             }
             flush(out,run,active);
-            if(lined)closeLine(b,out,lines.get(li),li==0,true,objectInLine);
+            if(lined){closeLine(b,out,lines.get(li),li==0,true,objectInLine);if(body)recordBodyLine();}
             return b.append("</div>").toString();
         }finally{depth--;}
     }

@@ -169,6 +169,16 @@ final class L {
         m.put("스크롤","Scroll");
         m.put("보기 방식","View");
         m.put("세로 스크롤","Vertical scroll");
+        m.put("→ 한 쪽씩","→ Page by page");
+        m.put("→ 스크롤","→ Scroll");
+        m.put("지금: %s · 누르면 %s","Now: %s · Tap for %s");
+        m.put("다른 앱으로 열기","Open with another app");
+        m.put("카톡 등으로 공유","Share via KakaoTalk or other apps");
+        m.put("공유","Share");
+        m.put("문서를 다시 찾지 못했어요.","Couldn't scan for documents again.");
+        m.put("쪽 나눔이 어긋나 읽기 보기로 보여 드려요.","Page breaks look wrong, so this is shown in reading view.");
+        m.put("파일에 접근할 수 없거나 공유하지 못했어요.","Couldn't access or share the file.");
+        m.put("파일을 공유하거나 열 수 있는 앱을 찾지 못했어요.","Couldn't find an app to share or open the file.");
         m.put("누르면 바뀌어요","Tap to switch");
         m.put("한 쪽씩 보기: 옆으로 밀거나 화면 양쪽 끝을 눌러 넘겨요.","Single page: swipe sideways or tap the screen edges to turn pages.");
         m.put("500쪽을 넘는 문서는 읽기 보기로 전환합니다.","Documents over 500 pages switch to reading view.");

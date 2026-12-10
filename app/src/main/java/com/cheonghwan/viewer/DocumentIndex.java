@@ -17,6 +17,27 @@ final class DocumentIndex {
         final Uri uri;final String name,ext,where;final long time,bytes;
         Item(Uri u,String n,String e,String w,long t,long b){uri=u;name=n;ext=e;where=w;time=t;bytes=b;}
     }
+    /** 문서 목록 메타데이터만 저장하는 인덱스 캐시 */
+    static final class Snapshot { final List<Item> items; final long time; Snapshot(List<Item> i,long t){items=i;time=t;} }
+    static android.util.AtomicFile indexFile(Context c){return new android.util.AtomicFile(new File(c.getFilesDir(),"document-index-v1.json"));}
+    static synchronized Snapshot loadIndex(Context c,String scope){
+        try(InputStream in=indexFile(c).openRead();ByteArrayOutputStream out=new ByteArrayOutputStream()){
+            byte[] buf=new byte[32768];for(int n;(n=in.read(buf))!=-1;){out.write(buf,0,n);if(out.size()>64*1024*1024)return null;}
+            org.json.JSONObject root=new org.json.JSONObject(out.toString("UTF-8"));
+            if(!scope.equals(root.optString("scope")))return null;
+            org.json.JSONArray a=root.getJSONArray("items");ArrayList<Item> list=new ArrayList<>();
+            for(int i=0;i<a.length();i++){org.json.JSONArray row=a.getJSONArray(i);list.add(new Item(Uri.parse(row.getString(0)),row.getString(1),row.getString(2),row.getString(3),row.getLong(4),row.getLong(5)));}
+            return new Snapshot(list,root.getLong("time"));
+        }catch(Exception e){return null;}
+    }
+    static synchronized void saveIndex(Context c,String scope,Snapshot snapshot){
+        android.util.AtomicFile file=indexFile(c);FileOutputStream stream=null;
+        try{org.json.JSONArray a=new org.json.JSONArray();for(Item item:snapshot.items)a.put(new org.json.JSONArray().put(item.uri.toString()).put(item.name).put(item.ext).put(item.where).put(item.time).put(item.bytes));
+            byte[] bytes=new org.json.JSONObject().put("scope",scope).put("time",snapshot.time).put("items",a).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            if(bytes.length>64*1024*1024)return;
+            stream=file.startWrite();stream.write(bytes);file.finishWrite(stream);
+        }catch(Exception e){if(stream!=null)file.failWrite(stream);}
+    }
     static String ext(String name){
         if(name==null)return "";String n=name.trim().toLowerCase(Locale.ROOT);
         java.util.regex.Matcher m=java.util.regex.Pattern.compile("\\.(pdf|docx|doc|hwpx|hwp|markdown|md|txt)(?=$|[\\s(_\\[\\-])").matcher(n);

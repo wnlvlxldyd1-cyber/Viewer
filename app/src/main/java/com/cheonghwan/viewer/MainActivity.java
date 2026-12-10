@@ -18,12 +18,13 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.webkit.*;
 import android.widget.*;
+import androidx.core.content.FileProvider;
 import java.io.*;
 import java.util.*;
 import java.util.concurrent.*;
 
 public class MainActivity extends Activity {
-    static final String VERSION="2.0.1";
+    static final String VERSION="2.0.2";
     private static final int PICK=101,FOLDER=102,STORAGE=103,SAVE_AS=104;
     private static final int RED=0xffff3b30,SWITCH_ON=0xff34c759;
     private static final Typeface MEDIUM=Typeface.create("sans-serif-medium",Typeface.NORMAL);
@@ -33,11 +34,11 @@ public class MainActivity extends Activity {
 
     private LinearLayout root,bar,toolbar,controls,chipRow; private FrameLayout content; private TextView title,subtitle,status,sortButton; private WebView web; private PdfRenderer pdf; private ImageView image; private ScrollView vertical; private HorizontalScrollView horizontal;
     private final ExecutorService worker=Executors.newSingleThreadExecutor(); private int generation,page,pageCount; private float zoom=1f; private boolean dark=false,busy=false,destroyed=false; private File current; private Uri currentUri; private String name="",ext="",html=""; private Bitmap bitmap;
-    private ListView pdfList; private volatile int pdfEpoch; private boolean continuous=true,fitPage=false,nightPdf=false,keepOn=false,full=false; private int textZoom=100; private boolean officePaged=true,tableFit=true,officeReady=false,scanPending=false,scanning=false,viewerMode=false; private int officeCount=0,officePage=1,homeTab=0,homeType=0,homeSort=0;
-    private ListView libraryList; private EditText librarySearch; private String query=""; private int homePlace=0,homePeriod=0; private boolean folderView=false; private String homeFolder=null; private LinearLayout placeRow; private int[] placeCounts=null; private List<DocumentIndex.Item> indexed=new ArrayList<>(); private long indexedAt=0;
+    private ListView pdfList; private volatile int pdfEpoch; private boolean continuous=true,fitPage=false,nightPdf=false,keepOn=false,full=false; private int textZoom=100; private boolean officePaged=true,tableFit=true,officeReady=false,scanning=false,viewerMode=false; private int officeCount=0,officePage=1,homeTab=0,homeType=0,homeSort=0;
+    private ListView libraryList; private EditText librarySearch; private String query=""; private int homePlace=0,homePeriod=0; private boolean folderView=false; private String homeFolder=null; private LinearLayout placeRow; private int[] placeCounts=null; private List<DocumentIndex.Item> indexed=new ArrayList<>(); private String indexedScope=null; private boolean indexReady=false; private volatile int indexEpoch=0;
     private final ExecutorService indexWorker=Executors.newSingleThreadExecutor(); private final Handler ui=new Handler(Looper.getMainLooper()); private Runnable scrollUpdate,findUpdate; private boolean restorePosition=true; private float lineSpacing=1.65f;
     private int paperTone=0;private boolean homeReverse=false;private volatile String pdfQuery="";private List<Integer> pdfHits=new ArrayList<>();private int pdfHitIdx=0;
-    private boolean officeSingle=false,officeGrid=false,pdfGrid=false,editing=false,textEditing=false; private EditText editor; private File pendingSave; private String pendingName=""; private final android.util.LruCache<Integer,Bitmap> thumbs=new android.util.LruCache<Integer,Bitmap>(24*1024*1024){protected int sizeOf(Integer k,Bitmap b){return b.getByteCount();}};
+    private boolean officeSingle=false,officeGrid=false,pdfGrid=false,editing=false,textEditing=false,officeThinHandled=false; private EditText editor; private File pendingSave; private String pendingName=""; private final android.util.LruCache<Integer,Bitmap> thumbs=new android.util.LruCache<Integer,Bitmap>(24*1024*1024){protected int sizeOf(Integer k,Bitmap b){return b.getByteCount();}};
 
     @Override protected void attachBaseContext(Context base){super.attachBaseContext(L.apply(base));}
     private void chooseLanguage(){
@@ -152,12 +153,12 @@ public class MainActivity extends Activity {
     private void disposeWeb(){officeReady=false;officeCount=0;if(scrollUpdate!=null)ui.removeCallbacks(scrollUpdate);if(findUpdate!=null)ui.removeCallbacks(findUpdate);if(web!=null){ViewParent parent=web.getParent();if(parent instanceof ViewGroup)((ViewGroup)parent).removeView(web);web.destroy();web=null;}}
     private void release(){savePage();pdfQuery="";pdfHits=new ArrayList<>();officeGrid=false;pdfGrid=false;editing=false;textEditing=false;editor=null;thumbs.evictAll();libraryList=null;librarySearch=null;pdfEpoch++;pdfList=null;full=false;getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);generation++;busy=false;if(image!=null){image.setImageDrawable(null);image=null;}if(bitmap!=null){bitmap.recycle();bitmap=null;}PdfRenderer old=pdf;pdf=null;File oldFile=current;current=null;worker.execute(()->{if(old!=null)try{old.close();}catch(Exception ignored){}if(oldFile!=null)oldFile.delete();});}
     private boolean hasStorage(){return Build.VERSION.SDK_INT>=30?Environment.isExternalStorageManager():checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE)==android.content.pm.PackageManager.PERMISSION_GRANTED;}
-    private void storage(){scanPending=true;indexedAt=0;if(Build.VERSION.SDK_INT>=30){try{startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,Uri.parse("package:"+getPackageName())));}catch(Exception ex){startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));}}else requestPermissions(new String[]{android.Manifest.permission.READ_EXTERNAL_STORAGE},STORAGE);}
+    private void storage(){if(Build.VERSION.SDK_INT>=30){try{startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,Uri.parse("package:"+getPackageName())));}catch(Exception ex){startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));}}else requestPermissions(new String[]{android.Manifest.permission.READ_EXTERNAL_STORAGE},STORAGE);}
     private void chooseFolder(){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);try{startActivityForResult(i,FOLDER);}catch(Exception e){toast(tr("폴더 선택기를 열 수 없습니다."));}}
 
     // ───────────────────────── 홈 (문서 목록) ─────────────────────────
     private void home(){
-        release();currentUri=null;loadView();disposeWeb();viewerMode=false;palette();
+        release();currentUri=null;loadView();disposeWeb();viewerMode=false;palette();prepareIndex();
         root=column();root.setBackgroundColor(cBg);setContentView(root);applySystemBars();
         bar=null;toolbar=null;controls=null;title=null;subtitle=null;
 
@@ -206,7 +207,7 @@ public class MainActivity extends Activity {
         list.setOnItemLongClickListener((parent,v,p,id)->{Object o=parent.getItemAtPosition(p);if(o instanceof DocumentIndex.Item)itemMenu((DocumentIndex.Item)o);return true;});
         list.setOnScrollListener(new AbsListView.OnScrollListener(){public void onScrollStateChanged(AbsListView v,int state){if(state==SCROLL_STATE_TOUCH_SCROLL)hideKeyboard(field);}public void onScroll(AbsListView v,int a,int b,int c){}});
         showLibrary();
-        if(homeTab==0&&(indexed.isEmpty()||System.currentTimeMillis()-indexedAt>30000))refreshIndex();
+        if(!indexReady&&!scanning)refreshIndex();
     }
     private View permissionCard(){
         boolean folder=!getPreferences(0).getString("folder","").isEmpty();
@@ -313,7 +314,7 @@ public class MainActivity extends Activity {
         l.add(dark?tr("라이트 모드로 보기"):tr("다크 모드로 보기"));a.add(()->{dark=!dark;getPreferences(0).edit().putBoolean("dark",dark).apply();home();});
         l.add(tr("폴더 선택"));a.add(this::chooseFolder);
         if(!hasStorage()){l.add(tr("기기 전체 파일 접근 허용"));a.add(this::storage);}
-        l.add(tr("문서 다시 찾기"));a.add(()->{homeTab=0;indexedAt=0;home();});
+        l.add(tr("문서 다시 찾기"));a.add(()->{homeTab=0;invalidateIndex();home();});
         long kept=dirSize(new File(getFilesDir(),"recent-documents"))+dirSize(new File(getFilesDir(),"edit-backup"));
         if(kept>0){l.add(trf("보관한 복사본 지우기 (%s)",android.text.format.Formatter.formatShortFileSize(this,kept)));a.add(this::clearCopies);}
         l.add(tr("앱 정보"));a.add(this::about);
@@ -323,6 +324,8 @@ public class MainActivity extends Activity {
     private void itemMenu(DocumentIndex.Item x){
         ArrayList<String> l=new ArrayList<>();ArrayList<Runnable> a=new ArrayList<>();
         l.add(tr("열기"));a.add(()->openKnown(x.uri,x.name,x.ext));
+        l.add(tr("다른 앱으로 열기"));a.add(()->shareItem(x,false));
+        l.add(tr("공유"));a.add(()->shareItem(x,true));
         l.add(isFavorite(x.uri)?tr("즐겨찾기에서 빼기"):tr("즐겨찾기에 추가"));a.add(()->toggleFavorite(x.uri,x.name,x.ext,x.bytes));
         l.add(tr("파일 정보"));a.add(()->info(x.name,x.ext,x.bytes,x.time,x.where));
         int d=-1;if(homeTab==1&&libraryList!=null){d=l.size();l.add(tr("최근 기록에서 지우기"));a.add(()->removeRecent(x.uri));}
@@ -337,7 +340,20 @@ public class MainActivity extends Activity {
     private void about(){dialog().setTitle(tr("청환 문서 뷰어")).setMessage(tr("버전")+" "+VERSION+"\n\n"+tr("광고·계정·인터넷 권한 없이 기기 안에서만 동작해요.\nPDF · 한글(HWP/HWPX) · 워드(DOC/DOCX) · 마크다운 · 텍스트 문서를 열 수 있어요.")).setPositiveButton(tr("확인"),null).show();}
     private void clearRecent(){dialog().setTitle(tr("최근 기록을 모두 지울까요?")).setMessage(tr("열람 기록과 앱에 보관한 복사본을 지워요. 원본 파일은 그대로 남아요.")).setNegativeButton(tr("취소"),null).setPositiveButton(tr("지우기"),(d,w)->{SharedPreferences.Editor ed=getPreferences(0).edit().remove("recent");for(String k:getPreferences(0).getAll().keySet())if(k.startsWith("page:"))ed.remove(k);ed.apply();worker.execute(()->DocumentIndex.clear(this));home();}).show();}
     private void removeRecent(Uri u){org.json.JSONArray a=recents(),out=new org.json.JSONArray();for(int i=0;i<a.length();i++){org.json.JSONObject o=a.optJSONObject(i);if(o!=null&&!u.toString().equals(o.optString("uri")))out.put(o);}getPreferences(0).edit().putString("recent",out.toString()).remove("page:"+u).apply();File b=DocumentIndex.backup(this,u);worker.execute(b::delete);if(libraryList!=null)home();}
-    private void refreshIndex(){if(libraryList==null||homeTab!=0){showLibrary();return;}final ListView target=libraryList;scanning=true;showLibrary();String folder=getPreferences(0).getString("folder","");final boolean granted=hasStorage();indexWorker.execute(()->{List<DocumentIndex.Item> result=dedupe(DocumentIndex.scan(this,folder.isEmpty()?null:Uri.parse(folder),granted));runOnUiThread(()->{scanning=false;if(destroyed)return;indexed=result;indexedAt=System.currentTimeMillis();if(target==libraryList)showLibrary();});});}
+    private String indexScope(){return hasStorage()+"|"+getPreferences(0).getString("folder","");}
+    /** 빈 목록도 정상 캐시로 취급한다. 범위가 바뀔 때만 디스크에서 읽는다 */
+    private void prepareIndex(){String scope=indexScope();if(scope.equals(indexedScope))return;indexEpoch++;scanning=false;indexedScope=scope;DocumentIndex.Snapshot cached=DocumentIndex.loadIndex(this,scope);indexReady=cached!=null;indexed=indexReady?cached.items:new ArrayList<>();}
+    /** 명시적인 다시 찾기·폴더 변경·권한 변경: 같은 범위라면 기존 목록은 유지 */
+    private void invalidateIndex(){String scope=indexScope();if(!scope.equals(indexedScope))indexed=new ArrayList<>();indexedScope=scope;indexEpoch++;indexReady=false;scanning=false;}
+    private void refreshIndex(){
+        if(libraryList==null||scanning||indexReady)return;
+        final String folder=getPreferences(0).getString("folder","");final boolean granted=hasStorage();final String scope=granted+"|"+folder;final int epoch=++indexEpoch;
+        if(!scope.equals(indexedScope)){indexedScope=scope;indexed=new ArrayList<>();}scanning=true;showLibrary();
+        indexWorker.execute(()->{try{List<DocumentIndex.Item> result=dedupe(DocumentIndex.scan(this,folder.isEmpty()?null:Uri.parse(folder),granted));
+            if(epoch!=indexEpoch)return;DocumentIndex.saveIndex(this,scope,new DocumentIndex.Snapshot(result,System.currentTimeMillis()));
+            runOnUiThread(()->{if(destroyed||epoch!=indexEpoch||!scope.equals(indexedScope))return;scanning=false;if(!scope.equals(indexScope())){if(libraryList!=null){invalidateIndex();home();}return;}indexed=result;indexReady=true;if(libraryList!=null)showLibrary();});
+        }catch(Exception e){runOnUiThread(()->{if(destroyed||epoch!=indexEpoch)return;scanning=false;if(libraryList!=null){showLibrary();toast(tr("문서를 다시 찾지 못했어요."));}});}});
+    }
     /** 같은 파일이 전체 접근과 폴더 선택 양쪽에서 두 번 잡히지 않게: 이름·크기·수정 시각이 같으면 하나만 */
     private static List<DocumentIndex.Item> dedupe(List<DocumentIndex.Item> in){LinkedHashMap<String,DocumentIndex.Item> m=new LinkedHashMap<>();for(DocumentIndex.Item x:in)m.putIfAbsent(x.name.toLowerCase(Locale.ROOT)+"|"+x.bytes+"|"+(x.time/2000),x);return new ArrayList<>(m.values());}
     private List<DocumentIndex.Item> recentItems(){ArrayList<DocumentIndex.Item> out=new ArrayList<>();org.json.JSONArray a=recents();for(int i=0;i<a.length();i++)try{org.json.JSONObject o=a.getJSONObject(i);String n=o.getString("name");Uri u=Uri.parse(o.getString("uri"));String e=o.optString("ext",DocumentIndex.ext(n));File backup=DocumentIndex.backup(this,u);out.add(new DocumentIndex.Item(u,n,e,backup.isFile()?tr("최근 열람 · 복사본 보관"):tr("최근 열람"),o.optLong("time",a.length()-i),o.optLong("size",0)));}catch(Exception ignored){}return out;}
@@ -439,7 +455,7 @@ public class MainActivity extends Activity {
 
     // ───────────────────────── 파일 열기 ─────────────────────────
     private void pick(){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);try{startActivityForResult(i,PICK);}catch(Exception e){toast(tr("파일 선택기를 열 수 없습니다."));}}
-    @Override protected void onActivityResult(int r,int result,Intent d){super.onActivityResult(r,result,d);if(r==FOLDER&&result==RESULT_OK&&d!=null&&d.getData()!=null){try{takeAccess(d);getPreferences(0).edit().putString("folder",d.getData().toString()).apply();homeTab=0;indexedAt=0;home();}catch(Exception e){toast(tr("폴더 접근 권한을 저장하지 못했습니다."));}return;}if(r==PICK&&result==RESULT_OK&&d!=null&&d.getData()!=null){takeAccess(d);open(d.getData());}if(r==SAVE_AS){File tmp=pendingSave;pendingSave=null;if(result==RESULT_OK&&d!=null&&d.getData()!=null&&tmp!=null){takeAccess(d);finishSave(tmp,d.getData(),pendingName);}else if(tmp!=null)tmp.delete();}}
+    @Override protected void onActivityResult(int r,int result,Intent d){super.onActivityResult(r,result,d);if(r==FOLDER&&result==RESULT_OK&&d!=null&&d.getData()!=null){try{takeAccess(d);getPreferences(0).edit().putString("folder",d.getData().toString()).apply();homeTab=0;invalidateIndex();home();}catch(Exception e){toast(tr("폴더 접근 권한을 저장하지 못했습니다."));}return;}if(r==PICK&&result==RESULT_OK&&d!=null&&d.getData()!=null){takeAccess(d);open(d.getData());}if(r==SAVE_AS){File tmp=pendingSave;pendingSave=null;if(result==RESULT_OK&&d!=null&&d.getData()!=null&&tmp!=null){takeAccess(d);finishSave(tmp,d.getData(),pendingName);}else if(tmp!=null)tmp.delete();}}
     private void takeAccess(Intent d){int f=d.getFlags()&(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);try{getContentResolver().takePersistableUriPermission(d.getData(),f);}catch(Exception e){try{getContentResolver().takePersistableUriPermission(d.getData(),Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}}}
     private String filename(Uri u){if("file".equals(u.getScheme()))return new File(u.getPath()).getName();try(Cursor c=getContentResolver().query(u,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst()&&c.getString(0)!=null)return c.getString(0);}catch(Exception ignored){}String s=u.getLastPathSegment();return s==null?tr("문서"):s;}
     private String format(String n,Uri u){String e=DocumentIndex.ext(n);if(Arrays.asList("pdf","doc","docx","hwp","hwpx","md","markdown","txt").contains(e))return e;String mime=null;try{mime=getContentResolver().getType(u);}catch(Exception ignored){}if(mime==null)return "";mime=mime.toLowerCase(Locale.ROOT);if(mime.contains("hwpx")||mime.contains("hwp+zip"))return "hwpx";if(mime.contains("hwp"))return "hwp";if(mime.equals("application/pdf"))return "pdf";if(mime.equals("application/msword"))return "doc";if(mime.contains("wordprocessingml"))return "docx";if(mime.equals("text/markdown")||mime.equals("text/x-markdown"))return "md";if(mime.equals("text/plain"))return "txt";return "";}
@@ -450,7 +466,7 @@ public class MainActivity extends Activity {
         if(hinted.equals("markdown"))return "md";return hinted;}
     private void openKnown(Uri u,String n,String known){
         if(!"content".equals(u.getScheme())&&!"file".equals(u.getScheme())){toast(tr("지원하지 않는 파일 위치입니다."));return;}
-        hideKeyboard(librarySearch);String hinted=known.isEmpty()?format(n,u):known;release();currentUri=u;name=n;ext=hinted;page=0;officePage=1;zoom=1;loadView();
+        hideKeyboard(librarySearch);String hinted=known.isEmpty()?format(n,u):known;release();currentUri=u;name=n;ext=hinted;page=0;officePage=1;zoom=1;officeThinHandled=false;loadView();
         viewerBase(n);subtitle.setText(hinted.isEmpty()?"":shortType(hinted));setStatus(tr("문서 여는 중…"));
         ProgressBar progress=new ProgressBar(this);content.addView(progress,new FrameLayout.LayoutParams(dp(40),dp(40),Gravity.CENTER));final int g=generation;
         worker.execute(()->{File f=null;PdfRenderer p=null;try{f=File.createTempFile("doc-",".bin",getCacheDir());try(InputStream in=openSource(u);OutputStream out=new FileOutputStream(f)){byte[] buf=new byte[32768];long total=0;for(int k;(k=in.read(buf))!=-1;){total+=k;if(total>150L*1024*1024)throw new IOException(tr("150 MB 이하의 파일만 지원합니다."));out.write(buf,0,k);}}
@@ -505,6 +521,7 @@ public class MainActivity extends Activity {
         if(pdf!=null){l.add(continuous?tr("한 쪽씩 넘겨 보기"):tr("세로 스크롤로 보기"));a.add(this::togglePdfMode);}
         l.add(full?tr("도구 모음 표시"):tr("전체 화면으로 보기"));a.add(this::toggleFull);
         if(web!=null){l.add(tr("PDF로 저장"));a.add(this::printPdf);}
+        if(current!=null){l.add(tr("공유"));a.add(this::shareCurrent);}
         if(currentUri!=null){Uri u=currentUri;String n=name,e=ext;long size=current==null?0:current.length();l.add(isFavorite(u)?tr("즐겨찾기에서 빼기"):tr("즐겨찾기에 추가"));a.add(()->toggleFavorite(u,n,e,size));}
         l.add(tr("다른 파일 열기"));a.add(this::pick);
         String where=currentUri!=null&&"file".equals(currentUri.getScheme())?new File(currentUri.getPath()).getParent():tr("공유받은 파일 · 파일 선택기");
@@ -515,7 +532,7 @@ public class MainActivity extends Activity {
 
     // ───────────────────────── 한글 · 워드 · 텍스트 ─────────────────────────
     private boolean pagedOffice(){return officePaged&&Arrays.asList("hwp","hwpx","doc","docx").contains(ext);}
-    private void officeStatus(){if(web==null)return;if(subtitle!=null)subtitle.setText(shortType(ext)+(pagedOffice()?" · "+tr("쪽 보기"):" · "+tr("읽기 보기")+" · "+textZoom+"%")+(officeCount>0?" · "+trf("%s쪽",officeCount):""));if(editing){setStatus("");return;}if(officeCount>0)setStatus(officePage+" / "+officeCount,false);else setStatus(pagedOffice()?tr("쪽 나누는 중…"):"");}
+    private void officeStatus(){if(web==null)return;if(subtitle!=null)subtitle.setText(shortType(ext)+(pagedOffice()?" · "+tr("쪽 보기")+" · "+(officeSingle?tr("한 쪽씩"):tr("세로 스크롤")):" · "+tr("읽기 보기")+" · "+tr("세로 스크롤")+" · "+textZoom+"%")+(officeCount>0?" · "+trf("%s쪽",officeCount):""));if(editing){setStatus("");return;}if(officeCount>0)setStatus(officePage+" / "+officeCount,false);else setStatus(pagedOffice()?tr("쪽 나누는 중…"):"");}
     private void officeControls(){
         if(controls==null)return;controls.removeAllViews();editing=false;
         if(officeGrid){closeBar(tr("모아보기 · 쪽을 누르면 그 쪽으로 가요"),this::closeOfficeGrid);return;}
@@ -538,15 +555,15 @@ public class MainActivity extends Activity {
         TextView t=text(hint,13,cSecondary,0);t.setSingleLine(true);t.setEllipsize(TextUtils.TruncateAt.END);t.setPadding(dp(12),0,dp(8),0);controls.addView(t,weight(-2));
         controls.addView(textButton(tr("닫기"),cAccent,close));
     }
-    /** 보기 방식 버튼: 지금 방식을 아이콘과 이름으로 보여 주고, 누르면 바꾼다 */
-    private void modeTool(boolean single,Runnable toggle){tool(single?R.drawable.ic_mode_page:R.drawable.ic_mode_scroll,single?tr("한 쪽씩"):tr("스크롤"),tr("보기 방식")+": "+(single?tr("한 쪽씩 넘겨 보기"):tr("세로 스크롤"))+". "+tr("누르면 바뀌어요"),toggle);}
+    /** 보기 방식 버튼: 누르면 바뀔 방식을 아이콘과 이름으로 보여 준다 */
+    private void modeTool(boolean single,Runnable toggle){String now=single?tr("한 쪽씩"):tr("세로 스크롤"),next=single?tr("세로 스크롤"):tr("한 쪽씩");tool(single?R.drawable.ic_mode_scroll:R.drawable.ic_mode_page,single?tr("→ 스크롤"):tr("→ 한 쪽씩"),trf("지금: %s · 누르면 %s",now,next),toggle);}
     private void toggleOfficeSingle(){officeSingle=!officeSingle;putView("officeSingle",officeSingle);if(web!=null)web.evaluateJavascript("viewerMode('"+(officeSingle?"single":"scroll")+"');viewerGo("+(officePage-1)+")",null);officeControls();toast(officeSingle?tr("한 쪽씩 보기: 옆으로 밀거나 화면 양쪽 끝을 눌러 넘겨요."):tr("세로 스크롤로 보기"));}
     private void openOfficeGrid(){if(web==null||officeCount<=0)return;officeGrid=true;web.evaluateJavascript("viewerMode('grid');viewerGo("+(officePage-1)+")",null);officeControls();}
     private void closeOfficeGrid(){officeGrid=false;if(web!=null)web.evaluateJavascript("viewerMode('"+(officeSingle?"single":"scroll")+"');viewerGo("+(officePage-1)+")",null);officeControls();}
     private void chooseOfficePage(int n){if(web==null)return;officeGrid=false;officePage=Math.max(1,Math.min(Math.max(1,officeCount),n+1));web.evaluateJavascript("viewerMode('"+(officeSingle?"single":"scroll")+"');viewerGo("+(officePage-1)+")",null);officeControls();savePage();}
     private void changeText(int amount){textZoom=Math.max(60,Math.min(250,textZoom+amount));putView("textZoom",textZoom);reflowOffice();}
     private void reflowOffice(){if(web==null)return;if(!officeReady){showOffice();return;}WebView w=web;int target=officePage-1;officeReady=false;w.evaluateJavascript("viewerRebuild("+pagedOffice()+","+(pagedOffice()?1.0:textZoom/100.0)+","+lineSpacing+","+(!tableFit)+")",v->{if(w!=web)return;officeReady=true;readOfficeCount(w,target);});officeStatus();}
-    private void readOfficeCount(WebView w,int target){w.evaluateJavascript("JSON.stringify({n:viewerCount,limit:viewerLimit})",v->{if(w!=web)return;try{String decoded=new org.json.JSONArray("["+v+"]").getString(0);org.json.JSONObject o=new org.json.JSONObject(decoded);officeCount=o.optInt("n");if(o.optBoolean("limit"))toast(tr("500쪽을 넘는 문서는 읽기 보기로 전환합니다."));if(officeCount>0){officePage=Math.min(officeCount,Math.max(1,target+1));w.evaluateJavascript((officeSingle&&pagedOffice()?"viewerMode('single');":"")+"viewerGo("+(officePage-1)+")",null);setRecentPages(currentUri,officeCount);}officeStatus();}catch(Exception e){officeCount=0;officeStatus();}});}
+    private void readOfficeCount(WebView w,int target){w.evaluateJavascript("JSON.stringify({n:viewerCount,limit:viewerLimit,thin:viewerThin})",v->{if(w!=web)return;try{String decoded=new org.json.JSONArray("["+v+"]").getString(0);org.json.JSONObject o=new org.json.JSONObject(decoded);officeCount=o.optInt("n");if(o.optBoolean("limit"))toast(tr("500쪽을 넘는 문서는 읽기 보기로 전환합니다."));if(o.optBoolean("thin")&&pagedOffice()&&!officeThinHandled){officeThinHandled=true;if(!getPreferences(0).contains(viewKey("officePaged"))){officePaged=false;showOffice();toast(tr("쪽 나눔이 어긋나 읽기 보기로 보여 드려요."));return;}}if(officeCount>0){officePage=Math.min(officeCount,Math.max(1,target+1));w.evaluateJavascript((officeSingle&&pagedOffice()?"viewerMode('single');":"")+"viewerGo("+(officePage-1)+")",null);setRecentPages(currentUri,officeCount);}officeStatus();}catch(Exception e){officeCount=0;officeStatus();}});}
     private void officeJump(){if(officeCount<=0){toast(tr("A4 페이지 보기에서 쓸 수 있어요. 보기 설정에서 켜 주세요."));return;}EditText field=new EditText(this);field.setInputType(2);field.setText(String.valueOf(officePage));field.selectAll();FrameLayout box=new FrameLayout(this);box.setPadding(dp(20),dp(4),dp(20),0);box.addView(field);dialog().setTitle(tr("쪽 이동")+" · "+trf("총 %s쪽",officeCount)).setView(box).setPositiveButton(tr("이동"),(d,w)->{try{int p=Integer.parseInt(field.getText().toString());if(p<1||p>officeCount)throw new Exception();officePage=p;if(web!=null)web.evaluateJavascript("viewerGo("+(p-1)+")",null);officeStatus();}catch(Exception e){toast(tr("쪽 번호를 확인하세요."));}}).setNegativeButton(tr("취소"),null).show();}
     private void printPdf(){if(web==null||!officeReady){toast(tr("문서를 준비 중입니다."));return;}dialog().setTitle(tr("PDF로 저장")).setMessage(tr("다음 화면에서 프린터를 ‘PDF로 저장’으로 고른 뒤 저장 버튼을 누르세요. 지금 보이는 글자 크기와 쪽 나눔이 그대로 들어가고, 원본 파일은 바뀌지 않아요.")).setNegativeButton(tr("취소"),null).setPositiveButton(tr("계속"),(d,w)->{try{android.print.PrintManager pm=(android.print.PrintManager)getSystemService(PRINT_SERVICE);android.print.PrintAttributes attr=new android.print.PrintAttributes.Builder().setMediaSize(android.print.PrintAttributes.MediaSize.ISO_A4).setMinMargins(android.print.PrintAttributes.Margins.NO_MARGINS).setColorMode(android.print.PrintAttributes.COLOR_MODE_COLOR).build();String filename=name.replaceFirst("(?i)\\.(docx?|hwpx?|md|txt)(?:\\s.*)?$","");pm.print(filename,web.createPrintDocumentAdapter(filename),attr);}catch(Exception ex){toast(tr("PDF 저장 화면을 열 수 없습니다."));}}).show();}
     private void showOffice(){int target=officePage-1;disposeWeb();content.removeAllViews();web=new WebView(this);WebView w=web;WebSettings s=w.getSettings();s.setJavaScriptEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setBlockNetworkLoads(true);s.setBuiltInZoomControls(true);s.setDisplayZoomControls(false);s.setSupportZoom(true);s.setUseWideViewPort(true);s.setLoadWithOverviewMode(true);s.setTextZoom(100);s.setDefaultTextEncodingName("UTF-8");w.setWebViewClient(new WebViewClient(){
@@ -653,7 +670,30 @@ public class MainActivity extends Activity {
         if(u==null)return false;if("file".equals(u.getScheme()))return new File(u.getPath()).canWrite();
         try{return checkUriPermission(u,android.os.Process.myPid(),android.os.Process.myUid(),Intent.FLAG_GRANT_WRITE_URI_PERMISSION)==android.content.pm.PackageManager.PERMISSION_GRANTED;}catch(Exception e){return false;}
     }
-    private static String mimeFor(String e){switch(e){case "hwp":return "application/x-hwp";case "hwpx":return "application/hwp+zip";case "docx":return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";case "md":return "text/markdown";case "txt":return "text/plain";default:return "application/octet-stream";}}
+    private static String mimeFor(String e){switch(e){case "pdf":return "application/pdf";case "doc":return "application/msword";case "hwp":return "application/x-hwp";case "hwpx":return "application/hwp+zip";case "docx":return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";case "md":return "text/markdown";case "txt":return "text/plain";default:return "application/octet-stream";}}
+    /** 현재 열린 문서의 사본을 기존 메뉴 시트에서 공유한다 */
+    private void shareCurrent(){if(current==null){toast(tr("문서를 다시 열어 주세요."));return;}final File source=current;final String n=name,e=ext;menuSheet(tr("공유"),Arrays.asList(tr("다른 앱으로 열기"),tr("카톡 등으로 공유")),Arrays.asList(()->shareFrom(source,null,n,e,false),()->shareFrom(source,null,n,e,true)),-1);}
+    private void shareItem(DocumentIndex.Item x,boolean share){shareFrom(null,x.uri,x.name,x.ext,share);}
+    /** 목록 공유는 원본 접근 실패를 숨기지 않는다. 열린 문서는 이미 읽은 사본을 사용 */
+    private void shareFrom(File source,Uri u,String fileName,String format,boolean share){
+        worker.execute(()->{try(InputStream in=source!=null?new FileInputStream(source):shareSource(u)){File ready=shareCopy(in,fileName,format);runOnUiThread(()->{if(!destroyed)shareFile(ready,fileName,format,share);});}
+            catch(Exception e){runOnUiThread(()->{if(!destroyed)toast(tr("파일에 접근할 수 없거나 공유하지 못했어요."));});}});
+    }
+    private InputStream shareSource(Uri u)throws IOException{if(u==null)throw new IOException();if("file".equals(u.getScheme()))return new FileInputStream(new File(u.getPath()));if(!"content".equals(u.getScheme()))throw new IOException();InputStream in=getContentResolver().openInputStream(u);if(in==null)throw new IOException();return in;}
+    /** 매번 별도 폴더에 원본 이름을 보존한다. 같은 이름의 다른 문서도 덮어쓰지 않는다 */
+    private File shareCopy(InputStream in,String fileName,String format)throws IOException{
+        String base=fileName==null?"":fileName.replace('/','_').replace('\\','_').replace('\0','_');
+        if(base.trim().isEmpty()||base.equals(".")||base.equals(".."))base="document";
+        if(DocumentIndex.ext(base).isEmpty())base=base+"."+(format.isEmpty()?"bin":format);
+        File dir=new File(new File(getCacheDir(),"share"),UUID.randomUUID().toString());if(!dir.mkdirs())throw new IOException();File out=new File(dir,base);
+        try(OutputStream stream=new FileOutputStream(out)){byte[] buf=new byte[32768];for(int n;(n=in.read(buf))!=-1;)stream.write(buf,0,n);}catch(IOException|RuntimeException e){out.delete();dir.delete();throw e;}return out;
+    }
+    private void shareFile(File f,String fileName,String format,boolean share){
+        try{Uri uri=FileProvider.getUriForFile(this,getPackageName()+".files",f);String mime=mimeFor(format);Intent i=new Intent(share?Intent.ACTION_SEND:Intent.ACTION_VIEW);
+            if(share){i.setType(mime);i.putExtra(Intent.EXTRA_STREAM,uri);i.putExtra(Intent.EXTRA_SUBJECT,fileName);i.putExtra(Intent.EXTRA_TITLE,fileName);}else i.setDataAndType(uri,mime);
+            i.setClipData(ClipData.newRawUri(fileName,uri));i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivity(Intent.createChooser(i,share?tr("공유"):tr("다른 앱으로 열기")).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+        }catch(Exception e){toast(tr("파일을 공유하거나 열 수 있는 앱을 찾지 못했어요."));}
+    }
     /** 텍스트·마크다운 편집 화면 */
     private void textEditor(){
         if(current==null||content==null)return;String text;try{text=OfficeReader.decode(current);}catch(IOException e){toast(tr("파일을 읽지 못했어요."));return;}
@@ -777,7 +817,7 @@ public class MainActivity extends Activity {
         intro.setLineSpacing(0,1.2f);intro.setPadding(dp(20),dp(2),dp(20),dp(10));body.addView(intro);
         if(isPdf||home){
             LinearLayout c=card(body,"PDF");
-            segmentRow(c,tr("넘기는 방식"),new String[]{tr("세로 스크롤"),tr("한 쪽씩 넘기기")},continuous?0:1,i->{continuous=i==0;putView("continuous",continuous);zoom=1;if(pdf!=null)showPdf();});
+            segmentRow(c,tr("넘기는 방식"),new String[]{tr("세로 스크롤"),tr("한 쪽씩")},continuous?0:1,i->{continuous=i==0;putView("continuous",continuous);zoom=1;if(pdf!=null)showPdf();});
             segmentRow(c,tr("화면 맞춤"),new String[]{tr("너비에 맞춤"),tr("쪽 전체 보기")},fitPage?1:0,i->{fitPage=i==1;putView("fitPage",fitPage);zoom=1;if(pdf!=null)showPdf();});
         }
         if(office||!isPdf||home){
@@ -835,7 +875,7 @@ public class MainActivity extends Activity {
     private void toggleFull(){if(bar==null||toolbar==null)return;full=!full;bar.setVisibility(full?View.GONE:View.VISIBLE);toolbar.setVisibility(full?View.GONE:View.VISIBLE);if(full){getWindow().getDecorView().setSystemUiVisibility(5894);toast(tr("화면 가운데를 한 번 누르면 도구 모음이 다시 보여요."));}else applySystemBars();}
 
     // ───────────────────────── PDF ─────────────────────────
-    private void pdfStatus(){if(pdf==null)return;if(pdfGrid)return;setStatus((page+1)+" / "+pageCount+(Math.abs(zoom-1f)>.01f?" · "+Math.round(zoom*100)+"%":"")+(pdfHits.isEmpty()?"":" · "+tr("찾은 쪽")+" "+(pdfHitIdx+1)+"/"+pdfHits.size()),!pdfHits.isEmpty());if(subtitle!=null)subtitle.setText("PDF · "+trf("%s쪽",pageCount)+" · "+(continuous?tr("스크롤"):tr("한 쪽씩")));}
+    private void pdfStatus(){if(pdf==null)return;if(pdfGrid)return;setStatus((page+1)+" / "+pageCount+(Math.abs(zoom-1f)>.01f?" · "+Math.round(zoom*100)+"%":"")+(pdfHits.isEmpty()?"":" · "+tr("찾은 쪽")+" "+(pdfHitIdx+1)+"/"+pdfHits.size()),!pdfHits.isEmpty());if(subtitle!=null)subtitle.setText("PDF · "+trf("총 %s쪽",pageCount)+" · "+(continuous?tr("세로 스크롤"):tr("한 쪽씩")));}
     private void showPdf(){if(pdf==null||controls==null)return;pdfEpoch++;busy=false;content.removeAllViews();controls.removeAllViews();pdfList=null;if(image!=null){image.setImageDrawable(null);image=null;}if(bitmap!=null){bitmap.recycle();bitmap=null;}
         if(pdfGrid){closeBar(tr("모아보기 · 쪽을 누르면 그 쪽으로 가요"),()->{pdfGrid=false;showPdf();});content.post(this::pdfGridView);return;}
         if(!pdfQuery.isEmpty()){pdfSearchBar(pdfQuery);}
@@ -884,8 +924,8 @@ public class MainActivity extends Activity {
     private static String[] trAll(String[] a){String[] o=new String[a.length];for(int i=0;i<a.length;i++)o[i]=L.t(a[i]);return o;}
     private void toast(String t){Toast.makeText(this,t,Toast.LENGTH_SHORT).show();}
     @Override public void onBackPressed(){if(full){toggleFull();return;}if(pdfGrid){pdfGrid=false;showPdf();return;}if(officeGrid){closeOfficeGrid();return;}if(editing||textEditing){cancelEdit();return;}if(currentUri!=null){home();return;}if(homeFolder!=null){homeFolder=null;home();return;}if(homeTab!=0){homeTab=0;homeSort=0;home();return;}super.onBackPressed();}
-    @Override protected void onResume(){super.onResume();if(scanPending){scanPending=false;indexedAt=0;if(libraryList!=null)home();}}
-    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(request==STORAGE&&libraryList!=null){indexedAt=0;home();}}
+    @Override protected void onResume(){super.onResume();if(libraryList!=null&&!indexScope().equals(indexedScope)){invalidateIndex();home();}}
+    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(request==STORAGE&&libraryList!=null&&!indexScope().equals(indexedScope)){invalidateIndex();home();}}
     @Override protected void onPause(){savePage();super.onPause();}
-    @Override protected void onDestroy(){destroyed=true;release();disposeWeb();super.onDestroy();worker.shutdown();indexWorker.shutdownNow();}
+    @Override protected void onDestroy(){destroyed=true;indexEpoch++;release();disposeWeb();super.onDestroy();worker.shutdown();indexWorker.shutdownNow();}
 }
