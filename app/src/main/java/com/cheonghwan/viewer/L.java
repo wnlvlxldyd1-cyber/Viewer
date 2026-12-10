@@ -254,6 +254,13 @@ final class L {
         m.put("넘기는 방식","Page turning");
         m.put("한 쪽씩 넘기기","One page at a time");
         m.put("화면 맞춤","Fit");
+        m.put("문서 화면 맞춤","Document fit");
+        m.put("실제 크기","Actual size");
+        m.put("암호로 보호된 PDF","Password-protected PDF");
+        m.put("PDF 비밀번호","PDF password");
+        m.put("PDF 비밀번호 입력","Enter PDF password");
+        m.put("이 PDF를 열려면 비밀번호가 필요합니다. 비밀번호는 저장하지 않습니다.","This PDF needs a password to open. The password isn't saved.");
+        m.put("비밀번호가 올바르지 않습니다. 다시 입력하세요.","That password isn't right. Please try again.");
         m.put("너비에 맞춤","Fit width");
         m.put("쪽 전체 보기","Whole page");
         m.put("한글 · 워드 · 텍스트 (글자 크기·줄 간격은 읽기 보기에 적용)","Hangul · Word · Text (text size and line spacing apply in reading view)");

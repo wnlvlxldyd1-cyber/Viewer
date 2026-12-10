@@ -90,10 +90,32 @@ final class OfficeReader {
     static List<?> list(Object o){if(o instanceof List)return (List<?>)o;if(o instanceof Object[])return Arrays.asList((Object[])o);return Collections.emptyList();}
     static int integer(Object o,int fallback){return o instanceof Number?((Number)o).intValue():fallback;}
     static boolean yes(Object o){return Boolean.TRUE.equals(o);}
+    /** HwpView를 쓸 수 없을 때의 본문. 용지 정보도 리플렉션으로 읽어 가로 · 세로를 맞춘다 */
+    static String hwpPage(Object h){
+        try{
+            for(Object sec:list(call(call(h,"getBodyText"),"getSectionList"))){
+                for(Object p:list(call(sec,"getParagraphs"))){
+                    for(Object c:list(call(p,"getControlList"))){
+                        Object def=call(c,"getPageDef");if(def==null)continue;
+                        double w=number(String.valueOf(call(def,"getPaperWidth")),0),ht=number(String.valueOf(call(def,"getPaperHeight")),0);
+                        if(w<=0||ht<=0)continue;
+                        Object dir=call(call(def,"getProperty"),"getPaperDirection");
+                        boolean land=dir!=null&&String.valueOf(dir).equalsIgnoreCase("Landscape");
+                        if(land==(w<ht)){double t=w;w=ht;ht=t;}
+                        double l=number(String.valueOf(call(def,"getLeftMargin")),0)+number(String.valueOf(call(def,"getGutterMargin")),0),r=number(String.valueOf(call(def,"getRightMargin")),0),t=number(String.valueOf(call(def,"getTopMargin")),0),bm=number(String.valueOf(call(def,"getBottomMargin")),0),hh=number(String.valueOf(call(def,"getHeaderMargin")),0),fh=number(String.valueOf(call(def,"getFooterMargin")),0);
+                        return " data-w='"+px(w)+"' data-h='"+px(ht)+"' data-t='"+px(t+hh)+"' data-b='"+px(bm+fh)+"' data-l='"+px(l)+"' data-r='"+px(r)+"' data-ht='"+px(t)+"' data-hh='"+px(hh)+"' data-fb='"+px(bm)+"' data-fh='"+px(fh)+"'";
+                    }
+                }
+            }
+        }catch(Exception|LinkageError ignored){}
+        return "";
+    }
+    static String px(double v){return String.format(Locale.US,"%.1f",v/75.0);}
     static String hwpBinary(File f)throws Exception{
         Object h=HWPReader.fromFile(f.getAbsolutePath());List<?> sections=list(call(call(h,"getBodyText"),"getSectionList"));List<?> styles=list(call(call(h,"getDocInfo"),"getCharShapeList"));StringBuilder b=new StringBuilder();
         for(Object sec:sections){if(b.length()>0&&!b.toString().endsWith(BREAK))b.append(BREAK);for(Object p:list(call(sec,"getParagraphs")))b.append(hwpParagraph(p,styles,0));if(b.length()>LIMIT)throw new IOException(L.t("본문이 너무 큽니다."));}
         if(b.length()==0||b.toString().replaceAll("<[^>]+>","").trim().isEmpty())return plain(TextExtractor.extract(HWPReader.fromFile(f.getAbsolutePath()),TextExtractMethod.InsertControlTextBetweenParagraphText));
+        return "<div id='docpage' hidden data-kind='hwp' data-editable='0' data-folio='0'"+hwpPage(h)+"></div>"+b;
         return b.toString();
     }
     static String hwpParagraph(Object p,List<?> styles,int depth){

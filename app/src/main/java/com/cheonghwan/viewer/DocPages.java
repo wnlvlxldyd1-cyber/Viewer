@@ -16,7 +16,8 @@ final class DocPages {
     private static final Pattern WIDTH=Pattern.compile("id='docpage'[^>]*data-w='([0-9.]+)'");
 
     /** tone: 0 기본, 1 세피아, 2 회색, 3 야간 */
-    static String html(String body,int zoom,float line,int tone,boolean paged,boolean tableFit,boolean single){
+    /** fit: 0 너비 맞춤, 1 쪽 전체 맞춤, 2 실제 크기(100%) */
+    static String html(String body,int zoom,float line,int tone,boolean paged,boolean tableFit,boolean single,int fit){
         boolean dark=tone==3;
         String color=tone==3?"#e5e5ea":tone==1?"#4b3b2a":"#1c1c1e";
         String bg=tone==3?"#1c1c1e":tone==1?"#f4ecd8":tone==2?"#ececec":"#fff";
@@ -26,19 +27,19 @@ final class DocPages {
         """
         @font-face{font-family:'HwpSerif';src:url('fonts/NanumMyeongjo-Regular.ttf');font-weight:400}
         @font-face{font-family:'HwpSerif';src:url('fonts/NanumMyeongjo-Bold.ttf');font-weight:700}
-        :root{--pw:794px;--ph:1123px;--pt:50px;--pb:55px;--pl:54px;--pr:54px;--ht:25px;--hh:20px;--fb:20px;--fh:25px;--gz:.3}
-        *{box-sizing:border-box}html,body{margin:0;padding:0}body{font-family:sans-serif;color:var(--ink);background:var(--paper);font-size:calc(12pt * var(--scale));line-height:var(--line);overflow-wrap:anywhere;-webkit-text-size-adjust:100%;tab-size:4}
+        :root{--pw:794px;--ph:1123px;--pt:50px;--pb:55px;--pl:54px;--pr:54px;--ht:25px;--hh:20px;--fb:20px;--fh:25px;--gz:.3;--fit:1}
+        *{box-sizing:border-box}html,body{margin:0;padding:0}body{font-family:sans-serif;color:var(--ink);background:var(--paper);font-size:calc(12pt * var(--scale));line-height:var(--line);word-break:keep-all;overflow-wrap:break-word;hyphens:none;-webkit-text-size-adjust:100%;tab-size:4}
         #source{padding:18px}body.paged{background:var(--desk)}body.paged #source{display:none}#pages{display:none}body.paged #pages{display:block;padding:8px 0}
-        .sheet{width:var(--pw);height:var(--ph);margin:0 auto 12px;position:relative;background:var(--paper);padding:var(--pt) var(--pr) var(--pb) var(--pl);box-shadow:0 1px 3px #0000001a,0 6px 20px #0000000f}
+        .sheet{width:var(--pw);height:var(--ph);margin:0 auto 12px;position:relative;background:var(--paper);padding:var(--pt) var(--pr) var(--pb) var(--pl);box-shadow:0 1px 3px #0000001a,0 6px 20px #0000000f;zoom:var(--fit,1)}
         .paper{height:calc(var(--ph) - var(--pt) - var(--pb));display:flow-root;overflow:hidden}.folio{position:absolute;bottom:calc(var(--fb) * .6);left:0;right:0;text-align:center;font:12px sans-serif;color:#8e8e93}
         body.nofolio .folio{display:none}
         .hdr,.ftr{position:absolute;left:var(--pl);right:var(--pr);overflow:hidden}.hdr{top:var(--ht);height:var(--hh)}.ftr{bottom:var(--fb);height:var(--fh);display:flex;flex-direction:column;justify-content:flex-end}
-        .p{min-height:1em;margin:0 0 .35em;white-space:pre-wrap;overflow-wrap:anywhere}.plain{white-space:pre-wrap;tab-size:4}.p:empty:before{content:' ';white-space:pre}
+        .p{min-height:1em;margin:0 0 .35em;white-space:pre-wrap;word-break:keep-all;overflow-wrap:break-word}.plain{white-space:pre-wrap;tab-size:4}.p:empty:before{content:' ';white-space:pre}
         .hp{min-height:0}.hp:empty:before{content:'\\200b'}
         .ln{display:block;white-space:pre;text-indent:0;min-height:1px}.ln.first{text-indent:inherit}.ln:empty:before{content:'\\200b'}.hp.j .ln:not(.last),.hp.jd .ln{text-align-last:justify}.pagebreak.lb{display:none}
         body:not(.paged) .ln,body.editing .ln{display:inline;white-space:pre-wrap;line-height:inherit!important;transform:none!important;width:auto!important}
         table{border-collapse:collapse;max-width:100%;width:100%;table-layout:fixed;margin:5px 0 8px;white-space:normal}
-        td,th{border:1px solid #9a9aa0;padding:5px;vertical-align:top;min-width:0;overflow-wrap:anywhere;word-break:normal}
+        td,th{border:1px solid #9a9aa0;padding:5px;vertical-align:top;min-width:0;overflow-wrap:break-word;word-break:keep-all}
         td .p,th .p{margin:0;min-height:0;white-space:pre-wrap}td table{margin:0}img{max-width:100%;height:auto}
         table.ht{margin:0;max-width:none}.gso img{max-width:none}.noimg{display:flex!important;align-items:center;justify-content:center;background:#8e8e931a;color:#8e8e93;font:12px sans-serif;border:1px dashed #c7c7cc}
         .eq{font-family:serif;font-style:italic}.pgno{white-space:nowrap}
@@ -61,7 +62,7 @@ final class DocPages {
         String script="""
         (function(){
           const src=document.getElementById('source'), dest=document.getElementById('pages'), root=document.documentElement;
-          let sheet,paper,count=0,limit=false,overflow=false,mode='scroll',cur=0,wasPaged=false;
+          let sheet,paper,count=0,limit=false,overflow=false,mode='scroll',cur=0,wasPaged=false,fit=0;
           const info=document.getElementById('docpage');let pw=794,ph=1123,hdrT=null,ftrT=null,folio=true,exact=false;
           if(info){const d=info.dataset;const set=(k,v)=>{if(v)root.style.setProperty(k,v+'px');};
             if(d.w&&d.h){pw=parseFloat(d.w);ph=parseFloat(d.h);set('--pw',d.w);set('--ph',d.h);set('--pt',d.t);set('--pb',d.b);set('--pl',d.l);set('--pr',d.r);set('--ht',d.ht);set('--hh',d.hh);set('--fb',d.fb);set('--fh',d.fh);}
@@ -126,16 +127,34 @@ final class DocPages {
               shrink(rowPart(t,added));i++;
             }
           }
-          function normalizeTable(t){if(t.classList.contains('ht'))return;let active=[],widths=[],max=0;for(const row of t.rows){let i=0;for(const cell of row.cells){while((active[i]||0)>0)i++;let cs=Math.max(1,Math.min(100,cell.colSpan)),rs=Math.max(1,cell.rowSpan),raw=cell.getAttribute('data-orig-width')||cell.style.width;if(raw){cell.setAttribute('data-orig-width',raw);let w=parseFloat(raw);if(w>0)for(let j=i;j<i+cs;j++)widths[j]=Math.max(widths[j]||0,w/cs);}for(let j=i;j<i+cs;j++)active[j]=rs;i+=cs;max=Math.max(max,i);cell.style.width='';}active=active.map(x=>Math.max(0,(x||0)-1));}if(max>100||!max)return;let known=widths.filter(x=>x>0),fallback=known.length?known.reduce((a,b)=>a+b,0)/known.length:1,ws=Array.from({length:max},(_,i)=>widths[i]||fallback),sum=ws.reduce((a,b)=>a+b,0);for(const col of Array.from(t.children))if(col.tagName==='COLGROUP')col.remove();let cg=document.createElement('colgroup');for(const w of ws){let col=document.createElement('col');col.style.width=(w/sum*100)+'%';cg.appendChild(col);}t.insertBefore(cg,t.firstChild);}
+          // 종이 안쪽 폭(px). 용지보다 넓은 표를 이 폭에 맞춰 줄일 때 쓴다.
+          function availWidth(){const cs=getComputedStyle(root);const l=parseFloat(cs.getPropertyValue('--pl'))||0,r=parseFloat(cs.getPropertyValue('--pr'))||0;return Math.max(80,pw-l-r);}
+          // 표 폭을 비율(colgroup)로 바꿔 용지 폭을 넘지 않게 한다. 용지에 들어가는 표는 그대로 둔다.
+          function normalizeTable(t){let active=[],widths=[],max=0;for(const row of t.rows){let i=0;for(const cell of row.cells){while((active[i]||0)>0)i++;let cs=Math.max(1,Math.min(100,cell.colSpan)),rs=Math.max(1,Math.min(100,cell.rowSpan)),raw=cell.getAttribute('data-orig-width')||cell.style.width;if(raw){cell.setAttribute('data-orig-width',raw);let w=parseFloat(raw);if(w>0)for(let j=i;j<i+cs;j++)widths[j]=Math.max(widths[j]||0,w/cs);}for(let j=i;j<i+cs;j++)active[j]=rs;i+=cs;max=Math.max(max,i);}active=active.map(x=>Math.max(0,(x||0)-1));}if(max>100||!max)return;
+            const known=widths.filter(x=>x>0),declared=parseFloat(t.style.width)||0;
+            const total=declared>0?declared:(known.length?known.reduce((a,b)=>a+b,0)*4/3:0);
+            const wide=total>availWidth()+1;
+            if(t.classList.contains('ht')&&!wide)return;
+            if(wide){t.style.width='100%';t.style.maxWidth='100%';t.style.tableLayout='fixed';}
+            const fallback=known.length?known.reduce((a,b)=>a+b,0)/known.length:1,ws=Array.from({length:max},(_,i)=>widths[i]||fallback),sum=ws.reduce((a,b)=>a+b,0)||1;
+            for(const row of t.rows)for(const cell of row.cells)cell.style.width='';
+            for(const col of Array.from(t.children))if(col.tagName==='COLGROUP')col.remove();let cg=document.createElement('colgroup');for(const w of ws){let col=document.createElement('col');col.style.width=(w/sum*100)+'%';cg.appendChild(col);}t.insertBefore(cg,t.firstChild);}
           function htCols(t){if(t.dataset.cols)return;t.dataset.cols='1';let active=[],widths=[],max=0;for(const row of t.rows){let i=0;for(const cell of row.cells){while((active[i]||0)>0)i++;let cs=Math.max(1,Math.min(100,cell.colSpan)),rs=Math.max(1,cell.rowSpan);if(cs===1&&cell.style.width)widths[i]=parseFloat(cell.style.width);for(let j=i;j<i+cs;j++)active[j]=rs;i+=cs;max=Math.max(max,i);}active=active.map(x=>Math.max(0,(x||0)-1));}if(max>100||!max||widths.filter(x=>x>0).length<max)return;let cg=document.createElement('colgroup');for(let i=0;i<max;i++){let col=document.createElement('col');col.style.width=widths[i]+'pt';cg.appendChild(col);}t.insertBefore(cg,t.firstChild);}
           function fitLines(){const ls=Array.from(dest.querySelectorAll('.ln'));const m=ls.map(l=>[l.scrollWidth,l.clientWidth]);ls.forEach((l,i)=>{const [sw,cw]=m[i];if(cw>0&&sw>cw+1){const r=Math.max(.6,cw/sw);l.style.transformOrigin='0 0';l.style.transform='scaleX('+r.toFixed(4)+')';l.style.width=(100/r).toFixed(3)+'%';}});}
           // scrollHeight는 내용이 적어도 clientHeight 이상이므로 실제 배치된 끝 위치를 측정한다.
-          function audit(){const pages=dest.children.length;if(pages<3)return false;let thin=0;for(let i=0;i<pages-1;i++){const p=dest.children[i].querySelector('.paper');if(!p||!p.clientHeight)continue;const r=p.getBoundingClientRect();let bottom=r.top;for(const n of p.childNodes){if(n.nodeType===1)bottom=Math.max(bottom,n.getBoundingClientRect().bottom);else if(n.nodeType===3&&n.textContent.trim()){const range=document.createRange();range.selectNode(n);bottom=Math.max(bottom,range.getBoundingClientRect().bottom);}}if(bottom-r.top<r.height*.3)thin++;}return thin/(pages-1)>=.45;}
-          function fitSingle(){if(mode!=='single')return;const s=dest.children[cur];if(!s)return;let z=Math.min(1,(window.innerWidth-10)/pw,(window.innerHeight-16)/ph);s.style.zoom=String(z);}
+          // 짧은 1~3쪽 공고문은 표지·여백 때문에 쪽이 비어 보여도 쪽 나눔이 맞는 경우가 많다.
+          function audit(){const pages=dest.children.length;if(pages<4)return false;let thin=0;for(let i=0;i<pages-1;i++){const p=dest.children[i].querySelector('.paper');if(!p||!p.clientHeight)continue;const r=p.getBoundingClientRect();let bottom=r.top;for(const n of p.childNodes){if(n.nodeType===1)bottom=Math.max(bottom,n.getBoundingClientRect().bottom);else if(n.nodeType===3&&n.textContent.trim()){const range=document.createRange();range.selectNode(n);bottom=Math.max(bottom,range.getBoundingClientRect().bottom);}}if(bottom-r.top<r.height*.3)thin++;}return thin>=2&&thin/(pages-1)>=.5;}
+          // 화면 맞춤: 한 쪽씩 보기는 늘 쪽 전체, 그 밖에는 고른 맞춤(0 너비·1 쪽 전체·2 실제 크기)을 따른다.
+          function applyFit(){let z=1;const w=Math.max(120,window.innerWidth-8),h=Math.max(120,window.innerHeight-8);
+            if(mode==='single')z=Math.min(1,w/pw,h/ph);
+            else if(mode==='scroll'){if(fit===0)z=w/pw;else if(fit===1)z=Math.min(w/pw,h/ph);}
+            if(!isFinite(z)||z<=0)z=1;z=Math.max(.05,Math.min(3,z));const v=z.toFixed(4);root.style.setProperty('--fit',v);
+            if(mode==='grid')return;for(const s of dest.children)s.style.zoom=v;}
+          function fitSingle(){applyFit();}
           function gridZoom(){let w=window.innerWidth-16;let cols=w>1000?5:w>760?4:3;root.style.setProperty('--gz',String(Math.max(.08,(w-14*(cols+1))/cols/pw)));}
           function show(i){cur=Math.max(0,Math.min(Math.max(0,count-1),i));for(let k=0;k<dest.children.length;k++){dest.children[k].classList.toggle('cur',k===cur);if(mode!=='single')dest.children[k].style.zoom='';}
-            if(mode==='single'){fitSingle();window.scrollTo(0,0);}else if(mode==='grid'){gridZoom();let t=dest.children[cur];if(t)t.scrollIntoView({block:'center'});}else{let t=dest.children[cur];if(t)t.scrollIntoView({block:'start'});}}
-          function rebuild(paged,scale,line,wide){root.style.setProperty('--scale',String(scale));root.style.setProperty('--line',String(line));const b=document.body;b.classList.remove('single','grid');b.classList.toggle('wide',wide);b.classList.toggle('paged',paged);dest.replaceChildren();count=0;limit=false;overflow=false;window.viewerThin=false;
+            if(mode==='single'){fitSingle();window.scrollTo(0,0);}else if(mode==='grid'){gridZoom();let t=dest.children[cur];if(t)t.scrollIntoView({block:'center'});}else{applyFit();let t=dest.children[cur];if(t)t.scrollIntoView({block:'start'});}}
+          function rebuild(paged,scale,line,wide,fitMode){if(typeof fitMode==='number'&&isFinite(fitMode))fit=Math.max(0,Math.min(2,Math.round(fitMode)));root.style.setProperty('--scale',String(scale));root.style.setProperty('--line',String(line));root.style.setProperty('--fit','1');const b=document.body;b.classList.remove('single','grid');b.classList.toggle('wide',wide);b.classList.toggle('paged',paged);dest.replaceChildren();count=0;limit=false;overflow=false;window.viewerThin=false;
             for(const t of src.querySelectorAll('table.ht'))htCols(t);if(paged||!wide)for(const t of src.querySelectorAll('table'))normalizeTable(t);
             if(paged){newPage();for(const n of Array.from(src.childNodes)){for(const node of fragments(n)){if(limit||overflow)break;if(node===null){if(!empty())newPage();}else if(node.nodeType===1||node.textContent.trim())place(node);}if(limit||overflow)break;}
               if(!limit&&!overflow){if(count>1&&empty()){sheet.remove();count--;}fitLines();for(const sh of dest.children){const p=sh.querySelector('.paper');if(p&&p.scrollHeight>p.clientHeight+2){overflow=true;break;}}if(!overflow)window.viewerThin=audit();}
@@ -143,21 +162,22 @@ final class DocPages {
             window.viewerCount=count;window.viewerLimit=limit;if(count)show(Math.min(cur,count-1));return count;}
           window.viewerRebuild=rebuild;
           window.viewerGo=function(i){show(i);return cur;};
-          window.viewerMode=function(m){mode=m;const b=document.body,paged=b.classList.contains('paged');b.classList.toggle('single',paged&&m==='single');b.classList.toggle('grid',paged&&m==='grid');if(count)show(cur);return cur;};
-          window.viewerCurrent=function(){if(!count)return 0;if(mode==='single')return cur+1;let y=window.scrollY+Math.min(window.innerHeight/3,200),n=0;for(let k=0;k<dest.children.length;k++){if(dest.children[k].offsetTop<=y)n=k;else break;}cur=n;return n+1;};
+          window.viewerMode=function(m){mode=m;const b=document.body,paged=b.classList.contains('paged');b.classList.toggle('single',paged&&m==='single');b.classList.toggle('grid',paged&&m==='grid');if(count)show(cur);else applyFit();return cur;};
+          window.viewerFit=function(f){fit=Math.max(0,Math.min(2,Math.round(Number(f)||0)));applyFit();return fit;};
+          window.viewerCurrent=function(){if(!count)return 0;if(mode==='single')return cur+1;let y=Math.min(window.innerHeight/3,200),n=0;for(let k=0;k<dest.children.length;k++){if(dest.children[k].getBoundingClientRect().top<=y)n=k;else break;}cur=n;return n+1;};
           window.viewerEdit=function(on){const b=document.body;if(on){wasPaged=b.classList.contains('paged');b.classList.remove('paged','single','grid');b.classList.add('editing');for(const l of src.querySelectorAll('.ln')){l.replaceWith(...l.childNodes);}for(const b of src.querySelectorAll('.pagebreak.lb'))b.remove();for(const p of src.querySelectorAll('[data-k]')){p.contentEditable='true';p.spellcheck=false;if(p.dataset.orig===undefined)p.dataset.orig=p.innerText;}}
             else{b.classList.remove('editing');for(const p of src.querySelectorAll('[data-k]'))p.contentEditable='false';if(wasPaged)b.classList.add('paged');if(mode!=='scroll')window.viewerMode(mode);}return true;};
           window.viewerToc=function(){let out=[],seen=new Set();const scan=(root,page)=>{for(const h of root.querySelectorAll('[data-h]')){const id=h.dataset.hid;if(seen.has(id))continue;seen.add(id);let t=(h.innerText||h.textContent||'').replace(/\s+/g,' ').trim();if(!t)continue;out.push({t:t.slice(0,80),l:parseInt(h.dataset.h)||1,p:page,id:id});}};
             if(document.body.classList.contains('paged')&&count){for(let k=0;k<dest.children.length;k++)scan(dest.children[k],k);}else scan(src,-1);return JSON.stringify(out.slice(0,400));};
           window.viewerGoHeading=function(id){const h=src.querySelector('[data-hid="'+id+'"]');if(h)h.scrollIntoView({block:'start'});return !!h;};
           window.viewerEdits=function(){let out={};for(const p of src.querySelectorAll('[data-k]')){if(p.dataset.orig===undefined)continue;let t=p.innerText;if(t!==p.dataset.orig)out[p.dataset.k]=t;}return JSON.stringify(out);};
-          window.addEventListener('resize',()=>{if(mode==='single')fitSingle();else if(mode==='grid')gridZoom();});
+          window.addEventListener('resize',()=>{if(mode==='single')fitSingle();else if(mode==='grid')gridZoom();else applyFit();});
           window.viewerCount=0;window.viewerLimit=false;window.viewerThin=false;
         })();
         """;
-        String viewport=paged?"width="+(int)Math.ceil(pageWidth+16):"width=device-width,initial-scale=1";
+        String viewport="width=device-width,initial-scale=1";
         css=css.replace("content:'쪽 구분'","content:'"+L.t("쪽 구분").replace("'","")+"'");
-        return "<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='"+viewport+"'><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src file:; script-src 'nonce-viewer131'\"><style>"+css+"</style></head><body><main id='source'>"+body+"</main><main id='pages'></main><script nonce='viewer131'>"+script+"viewerRebuild("+paged+","+(zoom/100.0)+","+line+","+(!tableFit)+");"+(single&&paged?"viewerMode('single');":"")+"</script></body></html>";
+        return "<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='"+viewport+"'><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src file:; script-src 'nonce-viewer131'\"><style>"+css+"</style></head><body><main id='source'>"+body+"</main><main id='pages'></main><script nonce='viewer131'>"+script+"viewerRebuild("+paged+","+(zoom/100.0)+","+line+","+(!tableFit)+");"+(single&&paged?"viewerMode('single');":"")+"viewerFit("+fit+");"+"</script></body></html>";
     }
 
     static String jsString(String s){StringBuilder b=new StringBuilder("'");for(char c:s.toCharArray()){if(c=='\''||c=='\\')b.append('\\').append(c);else if(c<32||c>126)b.append(String.format(Locale.US,"\\u%04x",(int)c));else b.append(c);}return b.append('\'').toString();}

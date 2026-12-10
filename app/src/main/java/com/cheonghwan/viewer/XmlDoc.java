@@ -117,6 +117,10 @@ final class XmlDoc {
     private String hwpxPage(X root){
         X sec=root.find("secPr");if(!sec.exists())return "";X pp=sec.child("pagePr"),m=pp.child("margin");
         double w=num(pp.attr("width"),0),h=num(pp.attr("height"),0);if(w<=0||h<=0)return "";
+        // OWPML: width/height는 늘 세로 기준(짧은 변=width)이고 방향은 landscape 속성으로만 정한다.
+        // landscape="NARROWLY"면 가로 용지이고, 일부 도구는 이미 바꾸어 저장하므로 결과가 가로가 되도록 맞춘다.
+        boolean landscape="NARROWLY".equalsIgnoreCase(pp.attr("landscape"));
+        if(landscape==(w<h)){double t=w;w=h;h=t;}
         double l=num(m.attr("left"),0)+num(m.attr("gutter"),0),r=num(m.attr("right"),0),t=num(m.attr("top"),0),b=num(m.attr("bottom"),0),hh=num(m.attr("header"),0),fh=num(m.attr("footer"),0);
         return attrs(w/75,h/75,(t+hh)/75,(b+fh)/75,l/75,r/75,t/75,hh/75,b/75,fh/75);
     }
