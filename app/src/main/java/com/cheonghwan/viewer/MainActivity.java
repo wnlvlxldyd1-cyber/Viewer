@@ -185,20 +185,37 @@ public class MainActivity extends Activity {
     private Uri shareUri(File f){return FileProvider.getUriForFile(this,getPackageName()+".files",f);}
     private void shareCurrent(){
         if(current==null||!current.isFile()){toast("문서를 준비하는 중입니다. 잠시 뒤 다시 눌러 주세요.");return;}
-        new AlertDialog.Builder(this).setTitle(name).setItems(new String[]{"다른 앱으로 열기","카톡 등으로 공유"},(d,w)->shareFile(current,name,ext,w==1)).setNegativeButton("취소",null).show();
+        final File source=current;final String fileName=name,format=ext;
+        new AlertDialog.Builder(this).setTitle(name).setItems(new String[]{"다른 앱으로 열기","카톡 등으로 공유"},(d,w)->{
+            final boolean share=w==1;status.setText("공유할 파일을 준비하는 중…");
+            worker.execute(()->{try{final File out=shareCopy(source,fileName,format);runOnUiThread(()->{if(destroyed)return;shareFile(out,fileName,format,share);if(pdf!=null)pdfStatus();else officeStatus();});}catch(Exception e){runOnUiThread(()->{if(destroyed)return;toast("파일을 준비하지 못했습니다.");if(pdf!=null)pdfStatus();else officeStatus();});}});
+        }).setNegativeButton("취소",null).show();
     }
     private void shareItem(DocumentIndex.Item item,boolean share){
         final String format=DocumentIndex.ext(item.name);
         status.setText("공유할 파일을 준비하는 중…");
         worker.execute(()->{
             try{
-                File backup=DocumentIndex.backup(this,item.uri);
-                File out=new File(getCacheDir(),"share-"+Integer.toHexString(item.uri.toString().hashCode())+"."+(format.isEmpty()?"bin":format));
-                if(backup.isFile())copyFile(backup,out);
-                else try(InputStream in=openSource(item.uri);OutputStream os=new FileOutputStream(out)){byte[] b=new byte[32768];for(int n;(n=in.read(b))!=-1;)os.write(b,0,n);}
+                File backup=DocumentIndex.backup(this,item.uri),source=backup;
+                if(!source.isFile()){
+                    source=File.createTempFile("sharedoc-",".bin",getCacheDir());
+                    try(InputStream in=openSource(item.uri);OutputStream os=new FileOutputStream(source)){byte[] b=new byte[32768];for(int n;(n=in.read(b))!=-1;)os.write(b,0,n);}
+                }
+                final File out=shareCopy(source,item.name,format);
                 runOnUiThread(()->{if(destroyed)return;shareFile(out,item.name,format,share);if(libraryList!=null)showLibrary();});
-            }catch(Exception e){runOnUiThread(()->{if(!destroyed)toast("파일을 준비하지 못했습니다. 파일을 한 번 열어 본 뒤 다시 시도해 주세요.");});}
+            }catch(Exception e){runOnUiThread(()->{if(!destroyed){toast("파일을 준비하지 못했습니다. 파일을 한 번 열어 본 뒤 다시 시도해 주세요.");if(libraryList!=null)showLibrary();}});}
         });
+    }
+    // 공유할 때는 원본 이름 그대로 복사한다(카톡·삼성노트에 doc-1a2b.bin 같은 이름이 보이지 않도록).
+    private File shareCopy(File source,String fileName,String format)throws IOException{
+        File dir=new File(getCacheDir(),"share");dir.mkdirs();
+        String base=fileName==null?"":fileName.trim().replaceAll("[\\\\/:*?\"<>|\\r\\n]","_");
+        if(base.isEmpty())base="document";
+        if(DocumentIndex.ext(base).isEmpty())base=base+"."+(format.isEmpty()?"bin":format);
+        if(base.length()>110)base=base.substring(base.length()-110);
+        File out=new File(dir,base);
+        copyFile(source,out);
+        return out;
     }
     private void shareFile(File f,String fileName,String format,boolean share){
         try{
