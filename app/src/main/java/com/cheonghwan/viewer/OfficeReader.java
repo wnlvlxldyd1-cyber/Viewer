@@ -115,8 +115,7 @@ final class OfficeReader {
         Object h=HWPReader.fromFile(f.getAbsolutePath());List<?> sections=list(call(call(h,"getBodyText"),"getSectionList"));List<?> styles=list(call(call(h,"getDocInfo"),"getCharShapeList"));StringBuilder b=new StringBuilder();
         for(Object sec:sections){if(b.length()>0&&!b.toString().endsWith(BREAK))b.append(BREAK);for(Object p:list(call(sec,"getParagraphs")))b.append(hwpParagraph(p,styles,0));if(b.length()>LIMIT)throw new IOException(L.t("본문이 너무 큽니다."));}
         if(b.length()==0||b.toString().replaceAll("<[^>]+>","").trim().isEmpty())return plain(TextExtractor.extract(HWPReader.fromFile(f.getAbsolutePath()),TextExtractMethod.InsertControlTextBetweenParagraphText));
-        return "<div id='docpage' hidden data-kind='hwp' data-editable='0' data-folio='0'"+hwpPage(h)+"></div>"+b;
-        return b.toString();
+        return "<div id='docpage' hidden data-kind='hwp' data-editable='0' data-folio='0'"+hwpPage(h)+"></div>"+b.toString();
     }
     static String hwpParagraph(Object p,List<?> styles,int depth){
         if(depth>12)return "";StringBuilder b=new StringBuilder();Object div=call(call(p,"getHeader"),"getDivideSort");if(depth==0&&(yes(call(div,"isDividePage"))||yes(call(div,"isDivideSection"))))b.append(BREAK);
